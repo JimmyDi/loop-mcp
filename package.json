@@ -1,0 +1,38 @@
+{
+  "name": "@loop-harness/mcp",
+  "version": "0.1.0",
+  "description": "DeepSeek Search, Fetch, OCR, ASR and TTS over MCP",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JimmyDi/loop-mcp.git"
+  },
+  "bin": {
+    "loop-mcp": "src/cli.js"
+  },
+  "files": [
+    "src/*.js",
+    "!src/*.test.js"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@11.25.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "check": "biome ci .",
+    "format": "biome check --write .",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "ws": "8.22.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.4"
+  }
+}

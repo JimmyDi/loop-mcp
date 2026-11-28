@@ -1,0 +1,40 @@
+name: Check
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_call:
+    inputs:
+      upload_package:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm test
+      - run: pnpm pack
+      - name: Verify the packed distribution
+        shell: bash
+        run: node scripts/verify-pack.js loop-harness-mcp-*.tgz
+      - uses: actions/upload-artifact@v7.0.2
+        if: inputs.upload_package && runner.os == 'Linux'
+        with:
+          name: verified-npm-package
+          path: loop-harness-mcp-*.tgz
+          if-no-files-found: error

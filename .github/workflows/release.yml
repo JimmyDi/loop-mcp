@@ -1,0 +1,44 @@
+name: Release
+on:
+  push:
+    tags: ['v[0-9]*']
+permissions:
+  contents: read
+concurrency:
+  group: npm-release
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+      - name: Verify tag and version
+        run: |
+          git merge-base --is-ancestor HEAD origin/master
+          node scripts/verify-release.js
+  check:
+    needs: validate
+    uses: ./.github/workflows/check.yml
+    with:
+      upload_package: true
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org/
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: verified-npm-package
+      - run: npm publish ./loop-harness-mcp-*.tgz --access public --ignore-scripts --provenance
