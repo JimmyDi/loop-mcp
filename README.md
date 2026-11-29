@@ -4,7 +4,7 @@ A standalone Model Context Protocol server for DeepSeek Search, Fetch, OCR, ASR 
 
 ## STDIO
 
-Configure your MCP client to start the package with `npx -y @loop-harness/mcp@0.1.0`. Pass `DEEPSEEK_API_KEY` as an environment variable or add `--env-file PATH` to the command. From a source checkout, install with `pnpm install --frozen-lockfile` and use `node src/cli.js --env-file .env` as the launch command.
+Configure your MCP client to start the package with `npx -y @loop-harness/mcp@0.1.1`. Pass `DEEPSEEK_API_KEY` as an environment variable or add `--env-file PATH` to the command. From a source checkout, install with `pnpm install --frozen-lockfile` and use `node src/cli.js --env-file .env` as the launch command.
 
 STDIO runs with the invoking user's filesystem access. OCR and ASR take `file.path` and send the file to DeepSeek. TTS takes `output_path` and writes a new WAV without replacing an existing file. Parent directories must exist.
 
@@ -13,7 +13,7 @@ STDIO runs with the invoking user's filesystem access. OCR and ASR take `file.pa
 Generate a separate client token with `openssl rand -hex 32` and store it as `LOOP_MCP_HTTP_TOKEN` alongside the DeepSeek key in your local environment. Start the server:
 
 ```bash
-npx -y @loop-harness/mcp@0.1.0 --transport http --env-file .env
+npx -y @loop-harness/mcp@0.1.1 --transport http --env-file .env
 ```
 
 Connect to `http://127.0.0.1:8787/mcp` using Streamable HTTP with an `Authorization: Bearer <client-token>` header. The server uses stateless POST requests from native clients. Put it behind HTTPS before allowing remote connections. `--host` and `--port` override the localhost defaults.
