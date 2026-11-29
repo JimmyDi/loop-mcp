@@ -1,6 +1,6 @@
 {
   "name": "@loop-harness/mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "DeepSeek Search, Fetch, OCR, ASR and TTS over MCP",
   "license": "MIT",
   "type": "module",

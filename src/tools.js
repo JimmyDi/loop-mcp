@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import packageMetadata from "../package.json" with { type: "json" };
 import { fileInput, multipart } from "./files.js";
 import { synthesize, validText } from "./tts.js";
 
@@ -24,7 +25,7 @@ const textResult = (value) => ({ content: [{ type: "text", text: JSON.stringify(
 
 export const createServer = (deepseek, { local, enabled = toolNames, connect } = {}) => {
   const documentLimit = local ? ocrBytes : asrBytes;
-  const server = new McpServer({ name: "loop-mcp", version: "0.1.0" });
+  const server = new McpServer({ name: "loop-mcp", version: packageMetadata.version });
   const register = (name, description, inputSchema, handler) => {
     if (!enabled.includes(name)) return;
     server.registerTool(name, { description, inputSchema }, async (input, { signal }) => {
