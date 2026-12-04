@@ -25,6 +25,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "check": "biome ci . && tsc --noEmit",
+    "check:sensitive": "node scripts/check-sensitive.js",
     "format": "biome check --write .",
     "prepack": "pnpm build",
     "test": "node --test"

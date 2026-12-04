@@ -11,6 +11,25 @@ on:
 permissions:
   contents: read
 jobs:
+  sensitive:
+    name: Sensitive data
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+      - run: corepack enable
+      - name: Scan outgoing commits
+        env:
+          LOOP_MCP_SCAN_DOCKER: '1'
+          SCAN_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          SCAN_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: pnpm check:sensitive --range "$SCAN_BASE" "$SCAN_HEAD"
   verify:
     strategy:
       fail-fast: false
@@ -32,6 +51,15 @@ jobs:
       - name: Verify the packed distribution
         shell: bash
         run: node scripts/verify-pack.js loop-harness-mcp-*.tgz
+      - name: Scan the packed distribution before upload
+        if: inputs.upload_package && runner.os == 'Linux'
+        env:
+          LOOP_MCP_SCAN_DOCKER: '1'
+        run: |
+          scan_dir=$(mktemp -d .package-audit-XXXXXX)
+          trap 'rm -rf "$scan_dir"' EXIT
+          tar -xzf loop-harness-mcp-*.tgz -C "$scan_dir"
+          pnpm check:sensitive --artifacts "$scan_dir/package"
       - uses: actions/upload-artifact@v7.0.2
         if: inputs.upload_package && runner.os == 'Linux'
         with:

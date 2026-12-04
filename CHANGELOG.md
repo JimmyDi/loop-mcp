@@ -9,6 +9,7 @@
 ### Added
 
 - Reserve the `loop-mcp-media` command for the upcoming Media MCP server.
+- Repository: scan outgoing commits for secrets and personal information in CI and through an optional local pre-push hook, and scan the npm tarball before upload.
 
 ## [0.1.1] - 2026-11-29
 
