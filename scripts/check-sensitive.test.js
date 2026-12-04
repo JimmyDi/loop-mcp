@@ -81,7 +81,12 @@ const fixture = (t) => {
   mkdirSync(repo);
   mkdirSync(bin);
   const scanner = join(bin, "gitleaks");
-  writeFileSync(scanner, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const writeScanner = (commands) => {
+    // The stdin subcommand reads the complete input before it exits.
+    const readInput = 'if [ "$1" = stdin ]; then cat >/dev/null; fi';
+    writeFileSync(scanner, ["#!/bin/sh", readInput, commands, ""].join("\n"), { mode: 0o755 });
+  };
+  writeScanner("exit 0");
   for (const name of [
     "check-sensitive.js",
     "sensitive-content.js",
@@ -122,7 +127,7 @@ const fixture = (t) => {
       input,
       encoding: "utf8",
     });
-  return { base, bin, commit, env, git, repo, run, sandbox, save, scanner };
+  return { base, commit, env, git, repo, run, sandbox, save, writeScanner };
 };
 
 test("scans intermediate commits and both identities, but permits deleting a baseline file", {
@@ -150,7 +155,7 @@ test("scans intermediate commits and both identities, but permits deleting a bas
 test("scans a new push ref relative to the receiving remote and suppresses scanner output", {
   skip: process.platform === "win32",
 }, (t) => {
-  const { base, commit, git, run, sandbox, save, scanner } = fixture(t);
+  const { base, commit, git, run, sandbox, save, writeScanner } = fixture(t);
   const remote = join(sandbox, "remote.git");
   git("init", "--bare", remote);
   git("push", remote, `${base}:refs/heads/master`);
@@ -161,12 +166,12 @@ test("scans a new push ref relative to the receiving remote and suppresses scann
   const args = ["--pre-push", remote, remote];
   const result = run(args, input);
   assert.equal(result.status, 0, result.stderr);
-  writeFileSync(scanner, "#!/bin/sh\necho RAW-FINDING >&2\nexit 3\n");
+  writeScanner("echo RAW-FINDING >&2\nexit 3");
   const flagged = run(args, input);
   assert.equal(flagged.status, 1);
   assert.match(flagged.stderr, /Gitleaks flagged the outgoing commit range/);
   assert.doesNotMatch(flagged.stderr, /RAW-FINDING/);
-  writeFileSync(scanner, "#!/bin/sh\nexit 127\n");
+  writeScanner("exit 127");
   const missing = run(args, input);
   assert.equal(missing.status, 1);
   assert.match(missing.stderr, /Gitleaks unavailable/);
