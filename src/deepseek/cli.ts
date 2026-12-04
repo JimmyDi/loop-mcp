@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { createDeepSeek } from "./deepseek.js";
-import { createDeepSeekServer, toolNames } from "./deepseek-server.js";
-import { startServer } from "./server-cli.js";
+import { startServer } from "../shared/cli.ts";
+import { createDeepSeek } from "./client.ts";
+import { createDeepSeekServer, toolNames } from "./server.ts";
 
 startServer("loop-mcp-deepseek", (httpToken) => {
   const key = process.env.DEEPSEEK_API_KEY?.trim();
@@ -16,6 +16,6 @@ startServer("loop-mcp-deepseek", (httpToken) => {
   const deepseek = createDeepSeek(key);
   return (local) => createDeepSeekServer(deepseek, { local, enabled });
 }).catch((error) => {
-  console.error(error.message);
+  console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;
 });

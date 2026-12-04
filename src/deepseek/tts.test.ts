@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import WebSocket, { WebSocketServer } from "ws";
-import { synthesize } from "./tts.js";
+import { synthesize } from "./tts.ts";
+
+import type { ConnectTts } from "./types.ts";
 
 test("streams WebSocket PCM to a complete WAV and discards an interrupted file", async () => {
   const dir = await mkdtemp(join(tmpdir(), "loop-mcp-test-"));
@@ -13,10 +15,10 @@ test("streams WebSocket PCM to a complete WAV and discards an interrupted file",
   await once(upstream, "listening");
   let interrupt = false;
   const text = "😀".repeat(1025);
-  let chunks = [];
+  let chunks: string[] = [];
   upstream.on("connection", (socket, req) => {
     assert.equal(req.headers.authorization, "Bearer test-key");
-    assert.match(req.url, /format=pcm/);
+    assert.match(req.url ?? "", /format=pcm/);
     chunks = [];
     socket.on("message", (data) => {
       const message = JSON.parse(data.toString());
@@ -30,8 +32,10 @@ test("streams WebSocket PCM to a complete WAV and discards an interrupted file",
       else socket.send(JSON.stringify({ event: "finish", code: "success" }));
     });
   });
-  const connect = (url, options) =>
-    new WebSocket(`ws://127.0.0.1:${upstream.address().port}/${url.search}`, options);
+  const address = upstream.address();
+  assert.ok(address && typeof address !== "string");
+  const connect: ConnectTts = (url, options) =>
+    new WebSocket(`ws://127.0.0.1:${address.port}/${url.search}`, options);
   const target = join(dir, "audio.wav");
   try {
     await synthesize({ text, output_path: target }, "test-key", AbortSignal.timeout(2000), connect);
