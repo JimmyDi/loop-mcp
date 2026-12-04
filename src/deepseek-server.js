@@ -23,9 +23,9 @@ const url = z.url({ protocol: /^https?$/ }).refine((value) => {
 });
 const textResult = (value) => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
 
-export const createServer = (deepseek, { local, enabled = toolNames, connect } = {}) => {
+export const createDeepSeekServer = (deepseek, { local, enabled = toolNames, connect } = {}) => {
   const documentLimit = local ? ocrBytes : asrBytes;
-  const server = new McpServer({ name: "loop-mcp", version: packageMetadata.version });
+  const server = new McpServer({ name: "loop-mcp-deepseek", version: packageMetadata.version });
   const register = (name, description, inputSchema, handler) => {
     if (!enabled.includes(name)) return;
     server.registerTool(name, { description, inputSchema }, async (input, { signal }) => {

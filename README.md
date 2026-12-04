@@ -1,26 +1,42 @@
 # Loop MCP
 
-A standalone Model Context Protocol server for DeepSeek Search, Fetch, OCR, ASR and TTS. Requires Node.js 24 or newer.
+A collection of standalone Model Context Protocol servers. Requires Node.js 24 or newer.
 
-## STDIO
+| Command | Server |
+| --- | --- |
+| `loop-mcp-deepseek` | DeepSeek Search, Fetch, OCR, ASR and TTS |
+| `loop-mcp-media` | Reserved entry point. Running it reports that the Media server is pending. |
 
-Configure your MCP client to start the package with `npx -y @loop-harness/mcp@0.1.1`. Pass `DEEPSEEK_API_KEY` as an environment variable or add `--env-file PATH` to the command. From a source checkout, install with `pnpm install --frozen-lockfile` and use `node src/cli.js --env-file .env` as the launch command.
+## DeepSeek
+
+### STDIO
+
+From a source checkout, run `pnpm install --frozen-lockfile`. Configure your MCP client to start `node` with the absolute path to `src/deepseek-cli.js` as its first argument. Pass `DEEPSEEK_API_KEY` as an environment variable or add `--env-file PATH` to the command.
+
+Once a version with the named entry points is published, use `npx` as the command and pass these arguments separately:
+
+```text
+-y
+--package=@loop-harness/mcp
+--
+loop-mcp-deepseek
+```
 
 STDIO runs with the invoking user's filesystem access. OCR and ASR take `file.path` and send the file to DeepSeek. TTS takes `output_path` and writes a new WAV without replacing an existing file. Parent directories must exist.
 
-## Streamable HTTP
+### Streamable HTTP
 
 Generate a separate client token with `openssl rand -hex 32` and store it as `LOOP_MCP_HTTP_TOKEN` alongside the DeepSeek key in your local environment. Start the server:
 
 ```bash
-npx -y @loop-harness/mcp@0.1.1 --transport http --env-file .env
+node src/deepseek-cli.js --transport http --env-file .env
 ```
 
 Connect to `http://127.0.0.1:8787/mcp` using Streamable HTTP with an `Authorization: Bearer <client-token>` header. The server uses stateless POST requests from native clients. Put it behind HTTPS before allowing remote connections. `--host` and `--port` override the localhost defaults.
 
 OCR and ASR take `file.filename` and `file.base64` over HTTP, up to 8 MiB per file. TTS returns WAV as MCP audio content. Clients must support audio results and allow time for synthesis. For long output where base64 would be expensive, use STDIO with a local output path. HTTP client disconnect cancels local work. DeepSeek may finish and bill an OCR job after receiving its file.
 
-## Tools
+### Tools
 
 | Tool | Description |
 | --- | --- |

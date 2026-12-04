@@ -4,8 +4,8 @@ import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createDeepSeek } from "./deepseek.js";
+import { createDeepSeekServer } from "./deepseek-server.js";
 import { createHttp } from "./http.js";
-import { createServer } from "./tools.js";
 
 test("connects over HTTP, sends uploaded files and maps upstream OCR failures", async () => {
   const deepseek = createDeepSeek("test-key", {
@@ -18,7 +18,7 @@ test("connects over HTTP, sends uploaded files and maps upstream OCR failures", 
     },
   });
   const token = "test-token";
-  const server = createHttp(() => createServer(deepseek, { local: false }), token);
+  const server = createHttp(() => createDeepSeekServer(deepseek, { local: false }), token);
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const url = new URL("/mcp", `http://127.0.0.1:${server.address().port}`);
