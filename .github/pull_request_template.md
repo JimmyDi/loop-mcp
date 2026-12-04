@@ -4,6 +4,8 @@
 
 ## Validation
 
-- [ ] Ran the local sensitive-data check before pushing and reviewed the outgoing commits, PR text, and attachments. See [Contributing](../CONTRIBUTING.md#sensitive-data-before-upload).
+<!-- Summarize checks and any relevant limitations. -->
 
-<!-- Summarize other checks and any relevant limitations. -->
+## Publication check
+
+- [ ] Ran the local sensitive-data check using `pnpm check:sensitive` before pushing and reviewed the outgoing commits, PR text, and attachments. See [Contributing](../CONTRIBUTING.md#sensitive-data-before-upload).

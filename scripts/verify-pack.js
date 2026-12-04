@@ -6,8 +6,12 @@ import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
-const dir = await mkdtemp(join(tmpdir(), "loop-mcp-install-"));
+import { verifyPackageContents } from "./package-contents.js";
+
+if (!process.argv[2]) throw new Error("Usage: node scripts/verify-pack.js <tarball>");
 const tarball = resolve(process.argv[2]);
+await verifyPackageContents(tarball);
+const dir = await mkdtemp(join(tmpdir(), "loop-mcp-install-"));
 try {
   const npm = process.platform === "win32" ? "npm.cmd" : "npm";
   execFileSync(npm, ["install", "--ignore-scripts", "--no-audit", "--no-fund", tarball], {

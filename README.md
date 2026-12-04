@@ -50,6 +50,10 @@ Set `LOOP_MCP_TOOLS` to a comma-separated allowlist of tool names to expose a su
 
 [Search and Fetch](https://api-docs.deepseek.com/guides/search/) · [OCR](https://api-docs.deepseek.com/guides/ocr/) · [ASR](https://api-docs.deepseek.com/guides/asr/) · [TTS](https://api-docs.deepseek.com/guides/tts/)
 
+## Security
+
+See the [security policy](SECURITY.md) for private vulnerability reporting and deployment guidance.
+
 ## Development and releases
 
 Each service owns its CLI, tool schemas, provider code and colocated tests in its directory under `src/`. `src/shared/` contains the CLI launcher and HTTP transport used by service entry points.
