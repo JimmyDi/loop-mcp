@@ -13,7 +13,7 @@ A collection of standalone Model Context Protocol servers. Requires Node.js 24 o
 
 From a source checkout, run `pnpm install --frozen-lockfile`. Configure your MCP client to start `node` with the absolute path to `src/deepseek/cli.ts` as its first argument. Pass `DEEPSEEK_API_KEY` as an environment variable or add `--env-file PATH` to the command.
 
-Once a version with the named entry points is published, use `npx` as the command and pass these arguments separately:
+For the npm package, use `npx` as the command and pass these arguments separately:
 
 ```text
 -y
@@ -68,7 +68,7 @@ Media connects to an independently running media backend that implements the ima
 
 ### STDIO
 
-From a checkout, run `pnpm install --frozen-lockfile` and configure the client to run `node` with the absolute path to `src/media/cli.ts`. Pass the variables above through the client environment, or supply `--env-file PATH`. After release, the npm command will be `npx -y --package=@loop-harness/mcp -- loop-mcp-media`.
+From a checkout, run `pnpm install --frozen-lockfile` and configure the client to run `node` with the absolute path to `src/media/cli.ts`. Pass the variables above through the client environment, or supply `--env-file PATH`. The npm command is `npx -y --package=@loop-harness/mcp -- loop-mcp-media`.
 
 ### Streamable HTTP
 
