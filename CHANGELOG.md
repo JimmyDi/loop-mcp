@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-04
+
 ### Breaking Changes
 
 - Replace the implicit DeepSeek launcher with the explicit `loop-mcp-deepseek` command. Update npm-based launch configurations to use `npx -y --package=@loop-harness/mcp -- loop-mcp-deepseek` and source-based configurations to use `src/deepseek/cli.ts`. The MCP handshake name is now `loop-mcp-deepseek`.
