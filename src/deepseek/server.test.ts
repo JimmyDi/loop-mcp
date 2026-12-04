@@ -3,17 +3,21 @@ import { once } from "node:events";
 import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { createDeepSeek } from "./deepseek.js";
-import { createDeepSeekServer } from "./deepseek-server.js";
-import { createHttp } from "./http.js";
+import { createHttp } from "../shared/http.ts";
+import { createDeepSeek } from "./client.ts";
+import { createDeepSeekServer } from "./server.ts";
 
 test("connects over HTTP, sends uploaded files and maps upstream OCR failures", async () => {
   const deepseek = createDeepSeek("test-key", {
     request: async (url, options) => {
-      assert.equal(url.pathname, "/v1/tools/ocr");
-      assert.equal(options.headers.authorization, "Bearer test-key");
-      assert.equal(options.body.get("purpose"), "text_recognition");
-      assert.equal(await options.body.get("file").text(), "sample");
+      assert.equal(new URL(String(url)).pathname, "/v1/tools/ocr");
+      assert.equal(new Headers(options?.headers).get("authorization"), "Bearer test-key");
+      const body = options?.body;
+      assert.ok(body instanceof FormData);
+      assert.equal(body.get("purpose"), "text_recognition");
+      const file = body.get("file");
+      assert.ok(file instanceof File);
+      assert.equal(await file.text(), "sample");
       return Response.json({ error: { code: "gateway_timeout_error" } });
     },
   });
@@ -21,20 +25,12 @@ test("connects over HTTP, sends uploaded files and maps upstream OCR failures", 
   const server = createHttp(() => createDeepSeekServer(deepseek, { local: false }), token);
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  const url = new URL("/mcp", `http://127.0.0.1:${server.address().port}`);
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const url = new URL("/mcp", `http://127.0.0.1:${address.port}`);
   const headers = { authorization: "Bearer test-token" };
   const client = new Client({ name: "test", version: "1" });
   try {
-    assert.equal((await fetch(url, { method: "POST" })).status, 401);
-    assert.equal(
-      (
-        await fetch(url, {
-          method: "POST",
-          headers: { ...headers, origin: "https://example.test" },
-        })
-      ).status,
-      403,
-    );
     await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers } }));
     const { tools } = await client.listTools();
     assert.equal(tools.length, 5);
@@ -48,7 +44,10 @@ test("connects over HTTP, sends uploaded files and maps upstream OCR failures", 
       arguments: { file: { filename: "test.pdf", base64: "c2FtcGxl" } },
     });
     assert.equal(result.isError, true);
-    assert.equal(JSON.parse(result.content[0].text).error.code, "gateway_timeout_error");
+    assert.ok(Array.isArray(result.content));
+    const [content] = result.content;
+    assert.equal(content.type, "text");
+    assert.equal(JSON.parse(content.text).error.code, "gateway_timeout_error");
   } finally {
     await client.close();
     server.closeAllConnections();

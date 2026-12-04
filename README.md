@@ -11,7 +11,7 @@ A collection of standalone Model Context Protocol servers. Requires Node.js 24 o
 
 ### STDIO
 
-From a source checkout, run `pnpm install --frozen-lockfile`. Configure your MCP client to start `node` with the absolute path to `src/deepseek-cli.js` as its first argument. Pass `DEEPSEEK_API_KEY` as an environment variable or add `--env-file PATH` to the command.
+From a source checkout, run `pnpm install --frozen-lockfile`. Configure your MCP client to start `node` with the absolute path to `src/deepseek/cli.ts` as its first argument. Pass `DEEPSEEK_API_KEY` as an environment variable or add `--env-file PATH` to the command.
 
 Once a version with the named entry points is published, use `npx` as the command and pass these arguments separately:
 
@@ -29,7 +29,7 @@ STDIO runs with the invoking user's filesystem access. OCR and ASR take `file.pa
 Generate a separate client token with `openssl rand -hex 32` and store it as `LOOP_MCP_HTTP_TOKEN` alongside the DeepSeek key in your local environment. Start the server:
 
 ```bash
-node src/deepseek-cli.js --transport http --env-file .env
+node src/deepseek/cli.ts --transport http --env-file .env
 ```
 
 Connect to `http://127.0.0.1:8787/mcp` using Streamable HTTP with an `Authorization: Bearer <client-token>` header. The server uses stateless POST requests from native clients. Put it behind HTTPS before allowing remote connections. `--host` and `--port` override the localhost defaults.
@@ -52,6 +52,8 @@ Set `LOOP_MCP_TOOLS` to a comma-separated allowlist of tool names to expose a su
 
 ## Development and releases
 
-Run `pnpm check` and `pnpm test`. The suite uses local fixtures and requires no API key.
+Each service owns its CLI, tool schemas, provider code and colocated tests in its directory under `src/`. `src/shared/` contains the CLI launcher and HTTP transport used by service entry points.
+
+Run `pnpm check` for lint and type checks and `pnpm test` for the Node.js test suite. Tests use local fixtures and require no API key. `pnpm build` compiles the service entry points to `dist/`. `pnpm pack` runs the build and packages the compiled JavaScript.
 
 CI checks Linux, macOS and Windows. Release tags must match the package version and point to a commit on `master`. The release workflow publishes the Linux tarball tested by CI after the full matrix passes. Configure npm Trusted Publishing for the GitHub repository and `release.yml` after bootstrapping the package. Only the publish job receives an OIDC token.

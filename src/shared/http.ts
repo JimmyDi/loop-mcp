@@ -1,11 +1,14 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
-const digest = (value) => createHash("sha256").update(value).digest();
+import type { ServerFactory } from "./types.ts";
+
+const digest = (value: string) => createHash("sha256").update(value).digest();
 const bodyLimit = 12 * 1024 ** 2;
 
-const checkRequest = (req, token) => {
+const checkRequest = (req: IncomingMessage, token: Buffer) => {
   if (req.url !== "/mcp") return 404;
   if (req.headers.origin !== undefined) return 403;
   if (!timingSafeEqual(digest(req.headers.authorization ?? ""), token)) return 401;
@@ -15,8 +18,8 @@ const checkRequest = (req, token) => {
   if (Number(req.headers["content-length"]) > bodyLimit) return 413;
 };
 
-const readBody = async (req) => {
-  const chunks = [];
+const readBody = async (req: IncomingMessage): Promise<unknown> => {
+  const chunks: Buffer[] = [];
   let length = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     length += chunk.length;
@@ -26,13 +29,13 @@ const readBody = async (req) => {
   return JSON.parse(Buffer.concat(chunks).toString());
 };
 
-const reject = (res, status) => {
+const reject = (res: ServerResponse, status: number) => {
   if (status === 401) res.setHeader("www-authenticate", "Bearer");
   if (status === 405) res.setHeader("allow", "POST");
   res.writeHead(status, { connection: "close" }).end();
 };
 
-export const createHttp = (makeServer, bearer) => {
+export const createHttp = (makeServer: ServerFactory, bearer: string) => {
   const token = digest(`Bearer ${bearer}`);
   let inFlight = 0;
   return createServer({ requestTimeout: 45_000, headersTimeout: 15_000 }, async (req, res) => {
@@ -41,7 +44,7 @@ export const createHttp = (makeServer, bearer) => {
     if (inFlight >= 16) return reject(res, 503);
     inFlight++;
     try {
-      let body;
+      let body: unknown;
       try {
         body = await readBody(req);
       } catch {

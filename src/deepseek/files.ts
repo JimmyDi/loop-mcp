@@ -2,7 +2,7 @@ import { openAsBlob } from "node:fs";
 import { basename } from "node:path";
 import { z } from "zod";
 
-export const fileInput = (local, maxBytes) =>
+export const fileInput = (local: boolean, maxBytes: number) =>
   local
     ? z.strictObject({ path: z.string().min(1) })
     : z.strictObject({
@@ -13,7 +13,9 @@ export const fileInput = (local, maxBytes) =>
           .max(4 * Math.ceil(maxBytes / 3)),
       });
 
-export const multipart = async (input, maxBytes, purpose) => {
+type FileInput = z.output<ReturnType<typeof fileInput>>;
+
+export const multipart = async (input: FileInput, maxBytes: number, purpose?: string) => {
   const blob =
     "path" in input
       ? await openAsBlob(input.path)

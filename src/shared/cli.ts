@@ -1,8 +1,10 @@
 import { parseArgs } from "node:util";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { createHttp } from "./http.js";
+import { createHttp } from "./http.ts";
 
-export const startServer = async (command, configure) => {
+import type { ConfigureServer } from "./types.ts";
+
+export const startServer = async (command: string, configure: ConfigureServer) => {
   const { values } = parseArgs({
     options: {
       transport: { type: "string", default: "stdio" },

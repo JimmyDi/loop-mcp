@@ -1,8 +1,19 @@
+import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type {
+  ShapeOutput,
+  ZodRawShapeCompat,
+} from "@modelcontextprotocol/sdk/server/zod-compat.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import packageMetadata from "../package.json" with { type: "json" };
-import { fileInput, multipart } from "./files.js";
-import { synthesize, validText } from "./tts.js";
+import { fileInput, multipart } from "./files.ts";
+import { synthesize, validText } from "./tts.ts";
+
+import type { ConnectTts, DeepSeekClient } from "./types.ts";
+
+const packageMetadata: { version: string } = JSON.parse(
+  readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+);
 
 export const toolNames = [
   "deepseek_search",
@@ -21,24 +32,47 @@ const url = z.url({ protocol: /^https?$/ }).refine((value) => {
   const parsed = URL.parse(value);
   return parsed?.hostname && !parsed.username && !parsed.password && value.length <= 8192;
 });
-const textResult = (value) => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
+const textResult = (value: unknown): CallToolResult => ({
+  content: [{ type: "text", text: JSON.stringify(value) }],
+});
 
-export const createDeepSeekServer = (deepseek, { local, enabled = toolNames, connect } = {}) => {
+type DeepSeekServerOptions = {
+  local: boolean;
+  enabled?: readonly string[];
+  connect?: ConnectTts;
+};
+
+export const createDeepSeekServer = (
+  deepseek: DeepSeekClient,
+  { local, enabled = toolNames, connect }: DeepSeekServerOptions,
+) => {
   const documentLimit = local ? ocrBytes : asrBytes;
   const server = new McpServer({ name: "loop-mcp-deepseek", version: packageMetadata.version });
-  const register = (name, description, inputSchema, handler) => {
+  const register = <Shape extends ZodRawShapeCompat>(
+    name: string,
+    description: string,
+    inputSchema: Shape,
+    handler: (input: ShapeOutput<Shape>, signal: AbortSignal) => Promise<CallToolResult>,
+  ) => {
     if (!enabled.includes(name)) return;
-    server.registerTool(name, { description, inputSchema }, async (input, { signal }) => {
-      try {
-        return await handler(input, signal);
-      } catch (error) {
-        const message =
-          error?.code === "EEXIST"
-            ? "The audio output file already exists."
-            : (error?.message ?? "Tool failed.");
-        return { isError: true, content: [{ type: "text", text: message }] };
-      }
-    });
+    server.registerTool<ZodRawShapeCompat, ZodRawShapeCompat>(
+      name,
+      { description, inputSchema },
+      async (input, { signal }) => {
+        try {
+          // The SDK validates input against this tool’s registered schema before dispatch.
+          return await handler(input as ShapeOutput<Shape>, signal);
+        } catch (error) {
+          const message =
+            error instanceof Error && "code" in error && error.code === "EEXIST"
+              ? "The audio output file already exists."
+              : error instanceof Error
+                ? error.message
+                : "Tool failed.";
+          return { isError: true, content: [{ type: "text", text: message }] };
+        }
+      },
+    );
   };
 
   register(
@@ -77,7 +111,9 @@ export const createDeepSeekServer = (deepseek, { local, enabled = toolNames, con
         await multipart(file, documentLimit, purpose),
         signal,
       );
-      if (result.error) return { ...textResult(result), isError: true };
+      if (result && typeof result === "object" && "error" in result && result.error) {
+        return { ...textResult(result), isError: true };
+      }
       return textResult(result);
     },
   );
@@ -109,7 +145,7 @@ export const createDeepSeekServer = (deepseek, { local, enabled = toolNames, con
     (input, signal) =>
       deepseek.run("tts", signal, async (deadline) => {
         const result = await synthesize(input, deepseek.apiKey, deadline, connect);
-        return result.data ? { content: [{ type: "audio", ...result }] } : textResult(result);
+        return "data" in result ? { content: [{ type: "audio", ...result }] } : textResult(result);
       }),
   );
 

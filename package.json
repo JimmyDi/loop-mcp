@@ -9,12 +9,11 @@
     "url": "git+https://github.com/JimmyDi/loop-mcp.git"
   },
   "bin": {
-    "loop-mcp-deepseek": "src/deepseek-cli.js",
-    "loop-mcp-media": "src/media-cli.js"
+    "loop-mcp-deepseek": "dist/deepseek/cli.js",
+    "loop-mcp-media": "dist/media/cli.js"
   },
   "files": [
-    "src/*.js",
-    "!src/*.test.js"
+    "dist/"
   ],
   "engines": {
     "node": ">=24"
@@ -24,8 +23,10 @@
     "access": "public"
   },
   "scripts": {
-    "check": "biome ci .",
+    "build": "tsc -p tsconfig.build.json",
+    "check": "biome ci . && tsc --noEmit",
     "format": "biome check --write .",
+    "prepack": "pnpm build",
     "test": "node --test"
   },
   "dependencies": {
@@ -34,6 +35,9 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.4"
+    "@biomejs/biome": "2.5.4",
+    "@types/node": "^24.19.4",
+    "@types/ws": "^8.18.2",
+    "typescript": "~5.9.3"
   }
 }
