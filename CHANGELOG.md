@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- Replace the implicit DeepSeek launcher with the explicit `loop-mcp-deepseek` command. Update npm-based launch configurations to use `npx -y --package=@loop-harness/mcp -- loop-mcp-deepseek` and source-based configurations to use `src/deepseek-cli.js`. The MCP handshake name is now `loop-mcp-deepseek`.
+
+### Added
+
+- Reserve the `loop-mcp-media` command for the upcoming Media MCP server.
+
 ## [0.1.1] - 2026-11-29
 
 ### Fixed

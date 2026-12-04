@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { execFileSync, spawnSync } from "node:child_process";
+import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -15,7 +15,14 @@ try {
     shell: process.platform === "win32",
     stdio: "inherit",
   });
-  const cli = join(dir, "node_modules", "@loop-harness", "mcp", "src", "cli.js");
+  const modules = join(dir, "node_modules");
+  const installed = join(modules, "@loop-harness", "mcp");
+  const { bin, version } = JSON.parse(await readFile(join(installed, "package.json"), "utf8"));
+  assert.deepEqual(Object.keys(bin).sort(), ["loop-mcp-deepseek", "loop-mcp-media"]);
+  for (const command of Object.keys(bin)) {
+    await access(join(modules, ".bin", process.platform === "win32" ? `${command}.cmd` : command));
+  }
+  const cli = join(installed, bin["loop-mcp-deepseek"]);
   const client = new Client({ name: "pack-verifier", version: "1" });
   const transport = new StdioClientTransport({
     command: process.execPath,
@@ -24,10 +31,27 @@ try {
   });
   try {
     await client.connect(transport);
-    assert.equal((await client.listTools()).tools.length, 5);
+    assert.deepEqual(client.getServerVersion(), { name: "loop-mcp-deepseek", version });
+    assert.deepEqual((await client.listTools()).tools.map(({ name }) => name).sort(), [
+      "deepseek_asr",
+      "deepseek_fetch",
+      "deepseek_ocr",
+      "deepseek_search",
+      "deepseek_tts",
+    ]);
   } finally {
     await client.close();
   }
+
+  const mediaCli = join(installed, bin["loop-mcp-media"]);
+  assert.match(
+    execFileSync(process.execPath, [mediaCli, "--help"], { encoding: "utf8" }),
+    /reserved/,
+  );
+  const media = spawnSync(process.execPath, [mediaCli], { encoding: "utf8" });
+  assert.equal(media.status, 1);
+  assert.equal(media.stdout, "");
+  assert.match(media.stderr, /not implemented yet/);
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

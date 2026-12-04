@@ -1,7 +1,7 @@
 {
   "name": "@loop-harness/mcp",
   "version": "0.1.1",
-  "description": "DeepSeek Search, Fetch, OCR, ASR and TTS over MCP",
+  "description": "Standalone MCP servers",
   "license": "MIT",
   "type": "module",
   "repository": {
@@ -9,7 +9,8 @@
     "url": "git+https://github.com/JimmyDi/loop-mcp.git"
   },
   "bin": {
-    "loop-mcp": "src/cli.js"
+    "loop-mcp-deepseek": "src/deepseek-cli.js",
+    "loop-mcp-media": "src/media-cli.js"
   },
   "files": [
     "src/*.js",
