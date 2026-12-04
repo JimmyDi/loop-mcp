@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -48,14 +48,29 @@ try {
   }
 
   const mediaCli = join(installed, bin["loop-mcp-media"]);
-  assert.match(
-    execFileSync(process.execPath, [mediaCli, "--help"], { encoding: "utf8" }),
-    /reserved/,
-  );
-  const media = spawnSync(process.execPath, [mediaCli], { encoding: "utf8" });
-  assert.equal(media.status, 1);
-  assert.equal(media.stdout, "");
-  assert.match(media.stderr, /not implemented yet/);
+  const media = new Client({ name: "pack-verifier", version: "1" });
+  try {
+    await media.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [mediaCli],
+        env: {
+          LOOP_MCP_MEDIA_URL: "http://127.0.0.1:8080",
+          LOOP_MCP_MEDIA_DIRECTORY: join(dir, "media"),
+        },
+      }),
+    );
+    assert.deepEqual(media.getServerVersion(), { name: "loop-mcp-media", version });
+    assert.deepEqual((await media.listTools()).tools.map(({ name }) => name).sort(), [
+      "create_vocabulary_quiz_pdf",
+      "create_vocabulary_quiz_video",
+      "generate_image",
+      "generate_speech",
+      "get_media_job",
+    ]);
+  } finally {
+    await media.close();
+  }
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

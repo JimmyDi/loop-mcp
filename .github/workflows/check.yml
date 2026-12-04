@@ -66,3 +66,19 @@ jobs:
           name: verified-npm-package
           path: loop-harness-mcp-*.tgz
           if-no-files-found: error
+  verify-media-backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/media-backend
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: src/media-backend/requirements.txt
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v

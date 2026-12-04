@@ -9,3 +9,7 @@
 /*.tgz
 /coverage/
 /dist/
+/src/media-backend/.venv/
+**/__pycache__/
+/src/media-backend/.pytest_cache/
+/src/media-backend/data/

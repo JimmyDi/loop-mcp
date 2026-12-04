@@ -5,7 +5,7 @@ A collection of standalone Model Context Protocol servers. Requires Node.js 24 o
 | Command | Server |
 | --- | --- |
 | `loop-mcp-deepseek` | DeepSeek Search, Fetch, OCR, ASR and TTS |
-| `loop-mcp-media` | Reserved entry point. Running it reports that the Media server is pending. |
+| `loop-mcp-media` | Image generation, Edge TTS and vocabulary quiz video/PDF |
 
 ## DeepSeek
 
@@ -49,6 +49,49 @@ OCR and ASR take `file.filename` and `file.base64` over HTTP, up to 8 MiB per fi
 Set `LOOP_MCP_TOOLS` to a comma-separated allowlist of tool names to expose a subset. All five are enabled by default. Per-tool queues and concurrency limits are process-local. Requests are never automatically repeated. Upstream timeouts and billing vary by tool.
 
 [Search and Fetch](https://api-docs.deepseek.com/guides/search/) · [OCR](https://api-docs.deepseek.com/guides/ocr/) · [ASR](https://api-docs.deepseek.com/guides/asr/) · [TTS](https://api-docs.deepseek.com/guides/tts/)
+
+## Media
+
+Run the [standalone Python media backend](src/media-backend/README.md) from this repository, or connect an existing compatible deployment.
+
+Media connects to an independently running media backend that implements the image, Edge TTS, and vocabulary quiz endpoints. The MCP process and backend must see the same output directory at the same absolute path. Use a directory writable by both processes. Media creates `.sedona/artifacts/media-mcp/<jobId>/` under it for backend compatibility.
+
+| Environment variable | Purpose |
+| --- | --- |
+| `LOOP_MCP_MEDIA_MODE` | `external` (default) connects to a running backend. `managed` starts its own Python backend when a tool needs it. |
+| `LOOP_MCP_MEDIA_URL` | Media backend HTTP(S) origin in external mode. |
+| `LOOP_MCP_MEDIA_BACKEND_DIR` | Absolute path to the Python backend source directory in managed mode. Defaults to `src/media-backend` in a checkout. |
+| `LOOP_MCP_MEDIA_PYTHON` | Optional Python executable for managed mode. Defaults to the backend's local `.venv` when present. |
+| `LOOP_MCP_MEDIA_DIRECTORY` | Absolute base directory on the shared filesystem. Required. |
+| `LOOP_MCP_MEDIA_TOKEN` | Backend bearer token for external mode. Set it to the backend’s `LOCAL_SERVICE_TOKEN` if configured. |
+| `LOOP_MCP_HTTP_TOKEN` | Separate client bearer token, required only for Streamable HTTP. |
+
+### STDIO
+
+From a checkout, run `pnpm install --frozen-lockfile` and configure the client to run `node` with the absolute path to `src/media/cli.ts`. Pass the variables above through the client environment, or supply `--env-file PATH`. After release, the npm command will be `npx -y --package=@loop-harness/mcp -- loop-mcp-media`.
+
+### Streamable HTTP
+
+From a checkout, start the listener with the desired environment. The example uses a separate port so Media and DeepSeek can run side by side.
+
+```bash
+node src/media/cli.ts --transport http --port 8788 --env-file PATH
+```
+
+Connect to `http://127.0.0.1:8788/mcp` with `Authorization: Bearer <client-token>`. For downloads, resolve each returned `downloadPath` against the same origin and send the same authorization header. HTTP tool results omit filesystem paths. All clients with the HTTP token share the same Media instance and file scope. Use separate deployments and tokens for separate trust groups, and use HTTPS for remote connections.
+
+### Managed Python lifecycle
+
+Set `LOOP_MCP_MEDIA_MODE=managed` and `LOOP_MCP_MEDIA_DIRECTORY` before starting either transport. Install the [Python dependencies](src/media-backend/README.md) once. When launching the npm package, point `LOOP_MCP_MEDIA_BACKEND_DIR` at that installed Python backend directory. Leave the external backend URL and token unset.
+
+The first operation that requires Python starts one child process on an automatically assigned loopback port. Tool discovery, cached job status, and HTTP downloads can run without Python. Media MCP polls queued and running jobs even when the client stops polling. After the last active job and request finish, five minutes of inactivity shuts down only this child. Terminal job snapshots are stored with outputs so `get_media_job` can reopen completed results across process restarts. On CLI exit, the managed Python process shuts down and in-progress jobs may be interrupted. ComfyUI runs separately.
+
+### Tools and workflow
+
+1. Submit `generate_image` and `generate_speech`, then poll `get_media_job` with each `jobId` until it reaches a terminal status. Poll with a short delay while the status is `queued` or `running`.
+2. Pass the returned `fileId` values as `imageFileId`, `questionAudioFileId` and `answerAudioFileId` in each `create_vocabulary_quiz_video` question. Poll the video job in the same way. Existing workflows that used session artifact IDs must pass these Media file IDs instead.
+3. Optionally call `create_vocabulary_quiz_pdf` with the same quiz input. This is a separate synchronous request with a 45-second backend deadline. It returns a file result without requiring another status call.
+4. Use the `path` returned over STDIO to import local files into your client, or use `downloadPath` over HTTP. Input media for quizzes must come from this Media deployment. Job and file records stay in the configured directory until removed by its operator. Active job status is available while the backend retains the job.
 
 ## Security
 

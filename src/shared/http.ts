@@ -3,15 +3,17 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
-import type { ServerFactory } from "./types.ts";
+import type { FileDownload, ServerFactory } from "./types.ts";
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
 const bodyLimit = 12 * 1024 ** 2;
 
-const checkRequest = (req: IncomingMessage, token: Buffer) => {
-  if (req.url !== "/mcp") return 404;
+const authenticate = (req: IncomingMessage, token: Buffer) => {
   if (req.headers.origin !== undefined) return 403;
   if (!timingSafeEqual(digest(req.headers.authorization ?? ""), token)) return 401;
+};
+
+const checkMcpRequest = (req: IncomingMessage) => {
   if (req.method !== "POST") return 405;
   if (req.headers["content-type"]?.split(";")[0].trim().toLowerCase() !== "application/json")
     return 415;
@@ -35,15 +37,25 @@ const reject = (res: ServerResponse, status: number) => {
   res.writeHead(status, { connection: "close" }).end();
 };
 
-export const createHttp = (makeServer: ServerFactory, bearer: string) => {
+export const createHttp = (makeServer: ServerFactory, bearer: string, download?: FileDownload) => {
   const token = digest(`Bearer ${bearer}`);
   let inFlight = 0;
   return createServer({ requestTimeout: 45_000, headersTimeout: 15_000 }, async (req, res) => {
-    const status = checkRequest(req, token);
+    const isDownload = download && req.url?.startsWith("/files/");
+    if (req.url !== "/mcp" && !isDownload) return reject(res, 404);
+    const status = authenticate(req, token) ?? (isDownload ? undefined : checkMcpRequest(req));
     if (status) return reject(res, status);
     if (inFlight >= 16) return reject(res, 503);
     inFlight++;
     try {
+      if (isDownload) {
+        if (req.method !== "GET") {
+          res.writeHead(405, { allow: "GET" }).end();
+          return;
+        }
+        await download(req, res);
+        return;
+      }
       let body: unknown;
       try {
         body = await readBody(req);
