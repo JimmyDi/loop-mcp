@@ -105,4 +105,4 @@ Run `pnpm check` for lint and type checks and `pnpm test` for the Node.js test s
 
 Before uploading changes, follow the [sensitive-data checks and optional pre-push hook setup](CONTRIBUTING.md#sensitive-data-before-upload).
 
-CI checks Linux, macOS and Windows. Release tags must match the package version and point to a commit on `master`. The release workflow publishes the Linux tarball tested by CI after the full matrix passes. Configure npm Trusted Publishing for the GitHub repository and `release.yml` after bootstrapping the package. Only the publish job receives an OIDC token.
+CI checks Linux, macOS and Windows. See the [release guide](docs/releases.md) for release preparation, tags, and npm Trusted Publishing.
