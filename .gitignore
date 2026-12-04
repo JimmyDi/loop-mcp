@@ -1,6 +1,10 @@
-/.env
-/.env.*
-!/.env.example
+.env
+.env.*
+!.env.example
+.DS_Store
+.loop/
+*.log
+/.package-audit-*/
 /node_modules/
 /*.tgz
 /coverage/
