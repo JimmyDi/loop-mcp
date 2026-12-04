@@ -1,0 +1,142 @@
+import os
+import shutil
+import tempfile
+import time
+import unittest
+import wave
+from io import BytesIO
+from pathlib import Path
+from unittest.mock import patch
+from uuid import uuid4
+
+from PIL import Image, ImageDraw
+
+from media_backend import create_app
+from media_backend.services.image.service import image_service
+
+
+class MediaBackendTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.directory = Path(temp.name).resolve()
+        with patch.dict(os.environ, {
+            "LOOP_MCP_MEDIA_DIRECTORY": str(self.directory),
+            "LOCAL_SERVICE_TOKEN": "test-backend-token",
+        }):
+            self.client = create_app().test_client()
+        self.root = self.directory / ".sedona" / "artifacts" / "media-mcp"
+        self.headers = {"Authorization": "Bearer test-backend-token"}
+
+    def allocate(self):
+        path = self.root / str(uuid4())
+        path.mkdir()
+        return path
+
+    def poll(self, path):
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            response = self.client.get(path, headers=self.headers)
+            self.assertEqual(response.status_code, 200)
+            snapshot = response.get_json()
+            if snapshot["status"] not in {"queued", "running"}:
+                self.assertEqual(snapshot["status"], "succeeded", snapshot)
+                return snapshot
+            time.sleep(0.1)
+        self.fail("Media job did not finish in time")
+
+    def test_authentication_and_storage_scope(self):
+        self.assertEqual(self.client.get("/health/live").status_code, 401)
+        health = self.client.get("/health/live", headers=self.headers)
+        self.assertEqual(health.get_json()["service"], "loop-mcp-media-backend")
+        rejected = self.client.post(
+            "/v1/tts/jobs",
+            headers=self.headers,
+            json={"text": "Test", "output_directory": str(self.directory)},
+        )
+        self.assertEqual(rejected.status_code, 400)
+        self.assertFalse((self.directory / "speech.mp3").exists())
+
+    def test_image_job_materializes_comfyui_output(self):
+        output = self.allocate()
+        buffer = BytesIO()
+        Image.new("RGB", (64, 64), "orange").save(buffer, format="PNG")
+        image_bytes = buffer.getvalue()
+        prompt_id = str(uuid4())
+
+        def comfy_request(path, payload=None):
+            if path == "/prompt":
+                self.assertEqual(payload["prompt"]["6"]["inputs"]["text"], "An orange")
+                return {"prompt_id": prompt_id}
+            self.assertEqual(path, f"/history/{prompt_id}")
+            return {prompt_id: {"outputs": {"9": {"images": [{"filename": "test.png"}]}}}}
+
+        with patch.object(image_service, "_json_request", side_effect=comfy_request), patch(
+            "media_backend.services.image.service.urlopen", return_value=BytesIO(image_bytes)
+        ):
+            submit = self.client.post("/v1/image/jobs", headers=self.headers, json={
+                "prompt": "An orange", "output_directory": str(output),
+            })
+            self.assertEqual(submit.status_code, 202, submit.get_json())
+            result = self.poll(f"/v1/image/jobs/{prompt_id}")
+            self.assertEqual(result["files"][0]["path"], "image.png")
+            self.assertEqual((output / "image.png").read_bytes(), image_bytes)
+
+    def test_edge_tts_stream_saves_audio_and_sentence_timings(self):
+        class FixtureTts:
+            async def stream(self):
+                yield {"type": "audio", "data": b"synthetic audio"}
+                yield {"type": "SentenceBoundary", "offset": 0, "duration": 5_000_000, "text": "A test."}
+
+        output = self.allocate()
+        with patch("edge_tts.Communicate", return_value=FixtureTts()) as provider:
+            submit = self.client.post("/v1/tts/jobs", headers=self.headers, json={
+                "text": "A test.", "voice": "en-US-JennyNeural", "rate": "-10%",
+                "pitch": "-2Hz", "volume": "+1%", "output_directory": str(output),
+            })
+            self.assertEqual(submit.status_code, 202, submit.get_json())
+            result = self.poll(f"/v1/tts/jobs/{submit.get_json()['job_id']}")
+            provider.assert_called_once_with(
+                "A test.", "en-US-JennyNeural", rate="-10%", pitch="-2Hz",
+                volume="+1%", boundary="SentenceBoundary",
+            )
+        self.assertEqual(result["sentence_timings"][0]["durationSeconds"], 0.5)
+        self.assertEqual((output / "speech.mp3").read_bytes(), b"synthetic audio")
+
+    def test_renders_pdf_and_real_video(self):
+        source = self.allocate()
+        image = source / "image.png"
+        card = Image.new("RGB", (144, 144), "white")
+        ImageDraw.Draw(card).ellipse((22, 22, 122, 122), fill="orange")
+        card.save(image)
+        audio = source / "question.wav"
+        with wave.open(str(audio), "wb") as writer:
+            writer.setparams((1, 2, 24000, 0, "NONE", "not compressed"))
+            writer.writeframes(b"\0\0" * 12000)
+        payload = {
+            "template": "vocabulary_quiz",
+            "width": 540, "height": 960, "fps": 15,
+            "timing": {"minimum_question_seconds": 0.5, "minimum_answer_seconds": 0.5},
+            "questions": [{
+                "sentence_with_blank": "It is ____.", "answer": "sour", "sentence_with_answer": "It is sour.",
+                "supporting_translation": "这是酸的。", "supporting_translation_answer": "酸的", "phonetic": "/saʊər/",
+                "question_speech_text": "It is", "image_path": str(image),
+                "question_audio_path": str(audio), "answer_audio_path": str(audio),
+            }],
+        }
+        pdf_directory = self.allocate()
+        with patch.dict(os.environ, {"FFMPEG_PATH": "unused-by-pdf"}):
+            pdf = self.client.post("/v1/video/vocabulary-quiz/pdf", headers=self.headers,
+                                   json={**payload, "output_directory": str(pdf_directory)})
+        self.assertEqual(pdf.status_code, 200, pdf.get_json())
+        self.assertTrue((pdf_directory / "quiz.pdf").read_bytes().startswith(b"%PDF-"))
+
+        video_directory = self.allocate()
+        ffmpeg = shutil.which("ffmpeg") or ""
+        with patch.dict(os.environ, {"FFMPEG_PATH": ffmpeg}):
+            video = self.client.post("/v1/video/template-jobs", headers=self.headers,
+                                     json={**payload, "output_directory": str(video_directory)})
+        self.assertEqual(video.status_code, 202, video.get_json())
+        result = self.poll(f"/v1/video/jobs/{video.get_json()['job_id']}")
+        self.assertEqual(result["files"][0]["path"], "video.mp4")
+        self.assertEqual((video_directory / "video.mp4").read_bytes()[4:8], b"ftyp")

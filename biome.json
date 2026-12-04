@@ -1,5 +1,13 @@
 {
-  "files": { "includes": ["**", "!**/node_modules", "!dist"] },
+  "files": {
+    "includes": [
+      "**",
+      "!**/node_modules",
+      "!dist",
+      "!src/media-backend/.venv",
+      "!src/media-backend/data"
+    ]
+  },
   "formatter": { "indentStyle": "space", "lineWidth": 100 },
   "javascript": {
     "formatter": {

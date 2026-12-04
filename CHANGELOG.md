@@ -8,7 +8,8 @@
 
 ### Added
 
-- Reserve the `loop-mcp-media` command for the upcoming Media MCP server.
+- Add the `loop-mcp-media` server over STDIO and Streamable HTTP, with image and speech generation, vocabulary quiz video and PDF rendering, job status, and authenticated HTTP file downloads.
+- Add a standalone Python media backend with external ComfyUI support, Edge TTS, and vocabulary quiz video and PDF rendering. Media MCP can start the backend on demand, stop it after five idle minutes, and recover completed job results from disk.
 - Repository: scan outgoing commits for secrets and personal information in CI and through an optional local pre-push hook, and verify the npm tarball against a file allowlist and scan it for secrets, personal information, and source-location directives before upload.
 
 ## [0.1.1] - 2026-11-29

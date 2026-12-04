@@ -14,7 +14,7 @@ startServer("loop-mcp-deepseek", (httpToken) => {
     throw new Error("LOOP_MCP_TOOLS contains an unknown tool.");
   }
   const deepseek = createDeepSeek(key);
-  return (local) => createDeepSeekServer(deepseek, { local, enabled });
+  return { makeServer: (local) => createDeepSeekServer(deepseek, { local, enabled }) };
 }).catch((error) => {
   console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;

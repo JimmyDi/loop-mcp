@@ -22,7 +22,7 @@ export const startServer = async (command: string, configure: ConfigureServer) =
   }
   if (values["env-file"]) process.loadEnvFile(values["env-file"]);
   if (values.transport === "stdio") {
-    const makeServer = configure();
+    const { makeServer } = await configure();
     await makeServer(true).connect(new StdioServerTransport());
     return;
   }
@@ -34,8 +34,8 @@ export const startServer = async (command: string, configure: ConfigureServer) =
   const port = Number(values.port);
   if (!/^\d+$/.test(values.port) || port < 1 || port > 65_535 || !values.host)
     throw new Error("Invalid host or port.");
-  const makeServer = configure(token);
-  const server = createHttp(() => makeServer(false), token);
+  const { makeServer, download } = await configure(token);
+  const server = createHttp(() => makeServer(false), token, download);
   server.once("error", (error) => {
     console.error(error.message);
     process.exitCode = 1;
