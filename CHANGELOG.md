@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-05
+
 ### Fixed
 
 - Media MCP: restore FLUX image submission and report missing ComfyUI models during the readiness check.
