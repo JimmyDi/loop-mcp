@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Media MCP: optionally add a text watermark to vocabulary quiz videos and PDF cards through `style.watermark.text`.
+
 ## [0.3.0] - 2026-12-05
 
 ### Breaking Changes

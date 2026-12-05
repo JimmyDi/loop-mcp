@@ -87,6 +87,24 @@ export const quizInput = {
         .string()
         .regex(/^#?[A-Fa-f0-9]{6}$/)
         .optional(),
+      watermark: z
+        .strictObject({
+          text: z
+            .string()
+            .refine(
+              (value) => [...value].length <= 64 && !/[\p{Cc}\p{Cs}\u2028\u2029]/u.test(value),
+              {
+                message: "Watermark must be single-line text of up to 64 characters.",
+              },
+            )
+            .trim()
+            .min(1)
+            .describe(
+              "Single-line watermark text (up to 64 characters) for the lower-right corner.",
+            ),
+        })
+        .optional()
+        .describe("Omit for no watermark."),
     })
     .optional(),
   timing: z

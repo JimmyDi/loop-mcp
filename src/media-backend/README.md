@@ -28,7 +28,7 @@ For MCP-managed startup, install these dependencies and configure `LOOP_MCP_MEDI
 - **ComfyUI**: start it separately on your CPU/GPU host. Put checkpoint weights there under its `models/checkpoints` directory or configure ComfyUI with an external model directory. Use `COMFYUI_CHECKPOINT` to select the filename. For FLUX, set `COMFYUI_MODEL_KIND=flux` and set `COMFYUI_FLUX_DIFFUSION_MODEL`, `COMFYUI_FLUX_CLIP_L`, `COMFYUI_FLUX_T5XXL` and `COMFYUI_FLUX_VAE` to the corresponding filenames available to ComfyUI. The bundled workflow JSON is in `media_backend/workflows/`. Optional `COMFYUI_WORKFLOW_PATH` and `COMFYUI_FLUX_WORKFLOW_PATH` select custom compatible workflows.
 - **Edge TTS**: installed via `requirements.txt`. Speech synthesis sends text to the upstream service and requires outbound network access. The backend preserves voice, rate, pitch, volume and sentence timings.
 - **Vocabulary video**: set `FFMPEG_PATH` to an FFmpeg executable with H.264 and AAC encoding, or use the executable provided by `imageio-ffmpeg`. The quiz template renders the question, countdown and answer with the accompanying audio.
-- **Vocabulary PDF**: Pillow renders the same question and answer cards side by side. Install system fonts with Chinese and IPA coverage for both outputs. The migrated template has no application-specific social watermark.
+- **Vocabulary PDF**: Pillow renders the same question and answer cards side by side. Install system fonts with Chinese and IPA coverage for both outputs. Both renderers accept optional single-line watermark text through `style.watermark.text`. The backend renders it using the installed fonts.
 
 ## Verify
 

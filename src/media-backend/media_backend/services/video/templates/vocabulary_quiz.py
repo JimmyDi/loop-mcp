@@ -835,6 +835,27 @@ def _paste_cutout(canvas: Image.Image, source: Image.Image, position: tuple[int,
     canvas.paste(source, position, source)
 
 
+def _draw_watermark(draw, width: int, height: int, text: str) -> None:
+    right = width - round(width * .04)
+    bottom = height - round(height * .04)
+    margin = round(width * .04)
+    font_size = round(min(width * .028, height * .016))
+    _, _, countdown_right, countdown_bottom = _countdown_box(width, height)
+
+    for size in range(font_size, 0, -1):
+        font = _font(size, cjk=not text.isascii())
+        padding_x = max(3, round(size * .55))
+        padding_y = max(2, round(size * .32))
+        x0, y0, x1, y1 = draw.textbbox((0, 0), text, font=font)
+        left = right - (x1 - x0) - 2 * padding_x
+        top = bottom - (y1 - y0) - 2 * padding_y
+        min_left = countdown_right + padding_x if top <= countdown_bottom else margin
+        if left >= min_left:
+            draw.rounded_rectangle((left, top, right, bottom), radius=padding_y, fill="#344557")
+            draw.text((left + padding_x - x0, top + padding_y - y0), text, font=font, fill="white")
+            return
+
+
 def _frame(path: Path, params: dict, question: dict, state: str, countdown=None, progress=0.0):
     width, height = params["width"], params["height"]
     style = params["style"]; background = "#" + style["background_color"]
@@ -855,6 +876,8 @@ def _frame(path: Path, params: dict, question: dict, state: str, countdown=None,
     _draw_translation(draw, width, _translation_y(sentence_bottom, height), question["supporting_translation"], question.get("supporting_translation_answer", ""))
     if countdown is not None:
         _draw_countdown(draw, width, height, countdown, progress)
+    if watermark := style.get("watermark"):
+        _draw_watermark(draw, width, height, watermark["text"])
     canvas.save(path, format="PNG", optimize=True)
 
 
