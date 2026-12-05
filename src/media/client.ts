@@ -9,6 +9,36 @@ const jobRoutes = {
   video: { submit: "/v1/video/template-jobs", status: "/v1/video/jobs" },
 } satisfies Record<JobKind, { submit: string; status: string }>;
 
+const imageFailureCode = z.enum([
+  "image_workflow_missing",
+  "image_workflow_invalid",
+  "image_inventory_unavailable",
+  "image_models_missing",
+]);
+const imageHealth = z.object({
+  ok: z.boolean(),
+  code: imageFailureCode.optional().catch(undefined),
+  missing_models: z
+    .array(
+      z.enum([
+        "COMFYUI_CHECKPOINT",
+        "COMFYUI_FLUX_DIFFUSION_MODEL",
+        "COMFYUI_FLUX_CLIP_L",
+        "COMFYUI_FLUX_T5XXL",
+        "COMFYUI_FLUX_VAE",
+      ]),
+    )
+    .max(5)
+    .optional()
+    .catch(undefined),
+});
+const imageFailureMessages = {
+  image_workflow_missing: "The selected ComfyUI workflow is missing.",
+  image_workflow_invalid: "The selected ComfyUI workflow is unreadable or invalid.",
+  image_inventory_unavailable: "Could not query the ComfyUI model inventory.",
+  image_models_missing: "The configured models are missing from ComfyUI.",
+};
+
 export const createMediaClient = (endpoint: string, token?: string) => {
   const base = URL.parse(endpoint);
   if (
@@ -75,7 +105,17 @@ export const createMediaClient = (endpoint: string, token?: string) => {
       );
     }
     if (!response.ok && !health) {
-      await response.body?.cancel();
+      if (path === jobRoutes.image.submit && method === "POST") {
+        const details = z
+          .object({ error: z.object({ code: imageFailureCode }) })
+          .safeParse(await response.json().catch(() => undefined));
+        if (details.success) {
+          const { code } = details.data.error;
+          throw new MediaError(imageFailureMessages[code], code, "prepare", response.status);
+        }
+      } else {
+        await response.body?.cancel();
+      }
       throw new MediaError(
         "The media backend or an upstream dependency is unavailable.",
         "backend_unavailable",
@@ -117,17 +157,18 @@ export const createMediaClient = (endpoint: string, token?: string) => {
         pdf: "/v1/video/vocabulary-quiz/pdf/health",
         output: "/health/output",
       }[kind];
-      return z
-        .object({ ok: z.boolean() })
-        .parse(
-          await request(
-            path,
-            signal,
-            kind === "output"
-              ? { method: "POST", data: { directory }, health: true }
-              : { health: true },
-          ),
-        ).ok;
+      const result = await request(
+        path,
+        signal,
+        kind === "output"
+          ? { method: "POST", data: { directory }, health: true }
+          : { health: true },
+      );
+      if (kind === "image") {
+        const { ok, code, missing_models } = imageHealth.parse(result);
+        return { ok, code, missingModels: missing_models };
+      }
+      return { ok: z.object({ ok: z.boolean() }).parse(result).ok };
     },
     pdf: async (data: object, signal: AbortSignal) =>
       z

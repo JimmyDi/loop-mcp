@@ -81,6 +81,7 @@ export const createMediaJobs = (
       if (
         error instanceof MediaError &&
         (error.stage === "connect" ||
+          error.stage === "prepare" ||
           (error.status && [400, 401, 403, 404, 413].includes(error.status)))
       ) {
         await files.abandon(output);

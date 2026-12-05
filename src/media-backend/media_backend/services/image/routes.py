@@ -1,7 +1,7 @@
 from flask import Blueprint, Response, jsonify, request, stream_with_context
 
 from .schemas import ValidationError, parse_image_request
-from .service import ImageServiceError, image_service
+from .service import ImageReadinessError, ImageServiceError, image_service
 
 image_blueprint = Blueprint("image", __name__)
 
@@ -18,6 +18,8 @@ def create_job():
         return jsonify(image_service.submit(parse_image_request(request.get_json(silent=True)))), 202
     except ValidationError as error:
         return jsonify({"error": {"code": "invalid_request", "message": str(error)}}), 400
+    except ImageReadinessError as error:
+        return jsonify({"error": error.details()}), 503
     except ImageServiceError as error:
         return jsonify({"error": {"code": "image_service_unavailable", "message": str(error)}}), 503
 

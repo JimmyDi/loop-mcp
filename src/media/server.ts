@@ -146,8 +146,13 @@ export const createMediaServer = (
           [...new Set(requested ?? checks)].map(async (name) => {
             try {
               const parent = name === "output" ? await files.checkOutput(directory) : "";
-              const ok = await backend.check(name, parent, signal);
-              return { name, ok, ...(ok ? {} : { code: checkFailure[name] }) };
+              const { ok, code, missingModels } = await backend.check(name, parent, signal);
+              return {
+                name,
+                ok,
+                ...(ok ? {} : { code: code ?? checkFailure[name] }),
+                ...(missingModels?.length ? { missingModels } : {}),
+              };
             } catch (error) {
               return {
                 name,

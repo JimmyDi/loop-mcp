@@ -4,6 +4,7 @@ import tempfile
 import time
 import unittest
 import wave
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from threading import Event
@@ -70,6 +71,10 @@ class MediaBackendTest(unittest.TestCase):
         prompt_id = str(uuid4())
 
         def comfy_request(path, payload=None):
+            if path == "/object_info/CheckpointLoaderSimple":
+                return {"CheckpointLoaderSimple": {"input": {"required": {
+                    "ckpt_name": [[image_service.config.checkpoint_name]],
+                }}}}
             if path == "/prompt":
                 self.assertEqual(payload["prompt"]["6"]["inputs"]["text"], "An orange")
                 self.assertRegex(payload["prompt"]["9"]["inputs"]["filename_prefix"], r"^loop-mcp-media/[0-9a-f]{32}$")
@@ -87,6 +92,74 @@ class MediaBackendTest(unittest.TestCase):
             result = self.poll(f"/v1/image/jobs/{prompt_id}")
             self.assertEqual(result["files"][0]["path"], "image.png")
             self.assertEqual((output / "image.png").read_bytes(), image_bytes)
+
+    def test_flux_readiness_and_submission_use_selected_loader_models(self):
+        output = self.allocate()
+        config = replace(
+            image_service.config, model_kind="flux", flux_diffusion_model="fixture-unet.safetensors",
+            flux_clip_l="fixture-clip.safetensors", flux_t5xxl="fixture-t5.safetensors",
+            flux_vae="fixture-vae.safetensors",
+        )
+        model_choices = {
+            "UNETLoader": {"unet_name": [[config.flux_diffusion_model]]},
+            "DualCLIPLoader": {
+                "clip_name1": [[config.flux_clip_l]],
+                "clip_name2": ["COMBO", {"options": [config.flux_t5xxl]}],
+            },
+            "VAELoader": {"vae_name": [[config.flux_vae]]},
+        }
+        prompt_id = str(uuid4())
+
+        def comfy_request(path, payload=None):
+            if path == "/prompt":
+                prompt = payload["prompt"]
+                self.assertEqual(prompt["4"]["inputs"]["unet_name"], config.flux_diffusion_model)
+                self.assertEqual(prompt["10"]["inputs"]["clip_name1"], config.flux_clip_l)
+                self.assertEqual(prompt["10"]["inputs"]["clip_name2"], config.flux_t5xxl)
+                self.assertEqual(prompt["11"]["inputs"]["vae_name"], config.flux_vae)
+                return {"prompt_id": prompt_id}
+            name = path.removeprefix("/object_info/")
+            return {name: {"input": {"required": model_choices[name]}}}
+
+        with patch.object(image_service, "config", config), patch.object(
+            image_service, "_json_request", side_effect=comfy_request,
+        ) as provider:
+            healthy = self.client.get("/v1/image/health", headers=self.headers)
+            self.assertEqual(healthy.status_code, 200)
+            self.assertTrue(healthy.get_json()["ok"])
+            self.assertEqual(provider.call_count, 3)
+            reply = self.client.post("/v1/image/jobs", headers=self.headers, json={
+                "prompt": "A fixture orange", "output_directory": str(output),
+            })
+            self.assertEqual(reply.status_code, 202, reply.get_json())
+            self.assertEqual(reply.get_json()["job_id"], prompt_id)
+            self.assertEqual(provider.call_count, 7)
+
+            model_choices["DualCLIPLoader"]["clip_name2"] = [[]]
+            missing = self.client.get("/v1/image/health", headers=self.headers)
+            self.assertEqual(missing.status_code, 503)
+            self.assertEqual(missing.get_json()["missing_models"], ["COMFYUI_FLUX_T5XXL"])
+            rejected = self.client.post("/v1/image/jobs", headers=self.headers, json={
+                "prompt": "A fixture orange", "output_directory": str(self.allocate()),
+            })
+            self.assertEqual(rejected.status_code, 503)
+            self.assertEqual(rejected.get_json()["error"]["code"], "image_models_missing")
+            self.assertEqual(provider.call_count, 13)
+
+    def test_checkpoint_preflight_distinguishes_empty_inventory_from_unavailable_metadata(self):
+        config = replace(image_service.config, model_kind="checkpoint")
+        with patch.object(image_service, "config", config), patch.object(
+            image_service, "_json_request", side_effect=[
+                {"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": [[]]}}}},
+                {},
+            ],
+        ) as provider:
+            missing = self.client.get("/v1/image/health", headers=self.headers).get_json()
+            self.assertEqual(missing["code"], "image_models_missing")
+            self.assertEqual(missing["missing_models"], ["COMFYUI_CHECKPOINT"])
+            unavailable = self.client.get("/v1/image/health", headers=self.headers).get_json()
+            self.assertEqual(unavailable["code"], "image_inventory_unavailable")
+            self.assertEqual(provider.call_count, 2)
 
     def test_edge_tts_stream_saves_audio_and_sentence_timings(self):
         class FixtureTts:

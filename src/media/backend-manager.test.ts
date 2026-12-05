@@ -56,7 +56,7 @@ test("starts lazily, keeps queued jobs alive and restores results after shutdown
             return { job_id: id, status: "succeeded", files: [{ path: "image.png" }] };
           },
           cancel: async () => false as const,
-          check: async () => true,
+          check: async () => ({ ok: true }),
           pdf: async () => ({ files: [] }),
         },
       };

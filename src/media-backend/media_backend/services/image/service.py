@@ -7,7 +7,7 @@ from io import BytesIO
 from pathlib import Path
 from threading import Lock
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 from uuid import uuid4
 from PIL import Image, ImageChops, ImageFilter
@@ -17,6 +17,19 @@ from .config import load_image_service_config
 
 class ImageServiceError(RuntimeError):
     pass
+
+
+class ImageReadinessError(ImageServiceError):
+    def __init__(self, code: str, message: str, missing_models=()):
+        super().__init__(message)
+        self.code = code
+        self.missing_models = missing_models
+
+    def details(self) -> dict:
+        return {
+            "code": self.code, "message": str(self),
+            **({"missing_models": self.missing_models} if self.missing_models else {}),
+        }
 
 
 TRANSPARENT_BACKGROUND_STYLE_PROMPT = (
@@ -160,16 +173,93 @@ class ComfyUiClient:
     def _workflow_path(self) -> Path:
         return self.config.flux_workflow_path if self.config.model_kind == "flux" else self.config.workflow_path
 
-    def health(self) -> dict:
-        available = self._workflow_path().is_file()
+    def _model_inputs(self) -> tuple[tuple[str, str, str, str], ...]:
+        config = self.config
+        if config.model_kind == "flux":
+            return (
+                ("4", "unet_name", "COMFYUI_FLUX_DIFFUSION_MODEL", config.flux_diffusion_model),
+                ("10", "clip_name1", "COMFYUI_FLUX_CLIP_L", config.flux_clip_l),
+                ("10", "clip_name2", "COMFYUI_FLUX_T5XXL", config.flux_t5xxl),
+                ("11", "vae_name", "COMFYUI_FLUX_VAE", config.flux_vae),
+            )
+        return (("4", "ckpt_name", "COMFYUI_CHECKPOINT", config.checkpoint_name),)
+
+    def _model_inventory(self, class_type: str) -> dict:
         try:
-            self._json_request("/system_stats")
-        except ImageServiceError:
-            return {"ok": False, "backend": "comfyui", "workflow_available": available}
-        return {"ok": available, "backend": "comfyui", "workflow_available": available}
+            reply = self._json_request("/object_info/" + quote(class_type, safe=""))
+        except ImageServiceError as error:
+            raise ImageReadinessError(
+                "image_inventory_unavailable", "Could not query the ComfyUI model inventory.",
+            ) from error
+        node = reply.get(class_type) if isinstance(reply, dict) else None
+        inputs = node.get("input") if isinstance(node, dict) else None
+        if isinstance(inputs, dict):
+            return {
+                field: choices
+                for group in (inputs.get("required"), inputs.get("optional"))
+                if isinstance(group, dict)
+                for field, choices in group.items()
+            }
+        return {}
+
+    @staticmethod
+    def _model_choices(inventory: dict, field: str) -> list:
+        spec = inventory.get(field)
+        if isinstance(spec, list) and spec:
+            choices = spec[0]
+            if choices == "COMBO" and len(spec) > 1 and isinstance(spec[1], dict):
+                choices = spec[1].get("options")
+            if isinstance(choices, list) and all(isinstance(item, str) for item in choices):
+                return choices
+        raise ImageReadinessError(
+            "image_inventory_unavailable", "ComfyUI did not list models for a workflow loader.",
+        )
+
+    def _ready_workflow(self) -> dict:
+        try:
+            workflow = json.loads(self._workflow_path().read_text(encoding="utf-8"))
+        except FileNotFoundError as error:
+            raise ImageReadinessError("image_workflow_missing", "The selected ComfyUI workflow is missing.") from error
+        except (OSError, ValueError) as error:
+            raise ImageReadinessError("image_workflow_invalid", "The selected ComfyUI workflow is unreadable or invalid.") from error
+        models = self._model_inputs()
+        required_nodes = {"3", "4", "5", "6", "7", "9"} | {model[0] for model in models}
+        if not isinstance(workflow, dict) or any(
+            not isinstance(workflow.get(node), dict)
+            or not isinstance(workflow[node].get("inputs"), dict)
+            for node in required_nodes
+        ) or any(
+            not isinstance(workflow[node].get("class_type"), str) or not workflow[node]["class_type"]
+            for node, _, _, _ in models
+        ):
+            raise ImageReadinessError("image_workflow_invalid", "The selected ComfyUI workflow is missing required loader or template nodes.")
+
+        inventories = {}
+        missing = []
+        for node, field, setting, model in models:
+            class_type = workflow[node]["class_type"]
+            if class_type not in inventories:
+                inventories[class_type] = self._model_inventory(class_type)
+            if model not in self._model_choices(inventories[class_type], field):
+                missing.append(setting)
+            workflow[node]["inputs"][field] = model
+        if missing:
+            raise ImageReadinessError(
+                "image_models_missing", "The configured models are missing from ComfyUI.", missing,
+            )
+        return workflow
+
+    def health(self) -> dict:
+        try:
+            self._ready_workflow()
+        except ImageReadinessError as error:
+            return {
+                "ok": False, "backend": "comfyui",
+                "workflow_available": error.code != "image_workflow_missing", **error.details(),
+            }
+        return {"ok": True, "backend": "comfyui", "workflow_available": True}
 
     def _apply_checkpoint_workflow(self, workflow: dict, params: dict) -> None:
-        workflow["4"]["inputs"]["ckpt_name"] = self.config.checkpoint_name
         workflow["3"]["inputs"].update(
             seed=params["seed"], steps=params["steps"], cfg=params["cfg"]
         )
@@ -179,21 +269,8 @@ class ComfyUiClient:
         workflow["9"]["inputs"]["filename_prefix"] = f"loop-mcp-media/{uuid4().hex}"
 
     def _apply_flux_workflow(self, workflow: dict, params: dict) -> None:
-        flux = self._flux_components()
-        if not flux["available"]:
-            raise ImageServiceError(
-                "FLUX.1-schnell model files are missing: " + ", ".join(flux["missing"])
-            )
-        workflow["4"]["inputs"].update(
-            unet_name=self.config.flux_diffusion_model,
-            weight_dtype="default",
-        )
-        workflow["10"]["inputs"].update(
-            clip_name1=self.config.flux_clip_l,
-            clip_name2=self.config.flux_t5xxl,
-            type="flux",
-        )
-        workflow["11"]["inputs"]["vae_name"] = self.config.flux_vae
+        workflow["4"]["inputs"]["weight_dtype"] = "default"
+        workflow["10"]["inputs"]["type"] = "flux"
         workflow["3"]["inputs"].update(
             seed=params["seed"],
             steps=max(1, min(params["steps"], 4))
@@ -219,10 +296,7 @@ class ComfyUiClient:
         workflow["9"]["inputs"]["filename_prefix"] = f"loop-mcp-media/{uuid4().hex}"
 
     def submit(self, params: dict) -> dict:
-        workflow_path = self._workflow_path()
-        if not workflow_path.is_file():
-            raise ImageServiceError(f"Workflow not found: {workflow_path}")
-        workflow = json.loads(workflow_path.read_text(encoding="utf-8"))
+        workflow = self._ready_workflow()
         style_preset = params.get(
             "style_preset",
             "cutout" if params.get("transparent_background") else "raw",

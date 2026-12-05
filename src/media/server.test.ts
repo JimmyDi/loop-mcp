@@ -31,11 +31,20 @@ const quizStyle = {
   watermark: { text: "Fixture 学习" },
 };
 
-const fixtureBackend = (submissions: Map<string, number>) => {
+const fixtureBackend = (submissions: Map<string, number>, image: { ready: boolean }) => {
   const jobs = new Map<string, { path: string; resource: string; name: string; status: string }>();
   return createServer(async (req, res) => {
     try {
       assert.equal(req.headers.authorization, "Bearer fixture-backend");
+      if (req.url === "/v1/image/health" && !image.ready) {
+        return res.writeHead(503).end(
+          JSON.stringify({
+            ok: false,
+            code: "image_models_missing",
+            missing_models: ["COMFYUI_FLUX_VAE"],
+          }),
+        );
+      }
       if (req.url?.endsWith("/health")) {
         return res.end(JSON.stringify({ ok: true }));
       }
@@ -80,6 +89,11 @@ const fixtureBackend = (submissions: Map<string, number>) => {
       }
       const path = body.output_directory;
       if (req.url === "/v1/image/jobs") {
+        if (!image.ready) {
+          return res
+            .writeHead(503)
+            .end(JSON.stringify({ error: { code: "image_models_missing" } }));
+        }
         assert.equal(body.style_preset, "cutout");
         assert.equal(body.transparent_background, true);
       }
@@ -152,7 +166,8 @@ for (const mode of ["stdio", "http"] as const) {
     const shared = join(await realpath(directory), "session-artifacts");
     await mkdir(shared);
     const submissions = new Map<string, number>();
-    const backend = fixtureBackend(submissions);
+    const imageHealth = { ready: true };
+    const backend = fixtureBackend(submissions, imageHealth);
     const client = new Client({ name: "media-test", version: "1" });
     let http: Server | undefined;
     try {
@@ -204,11 +219,35 @@ for (const mode of ["stdio", "http"] as const) {
         assert.equal(jobState.parse(done).status, "succeeded");
         return fileResult.parse(done).files[0];
       };
-      const image = await complete("generate_image", {
+      imageHealth.ready = false;
+      assert.deepEqual(await call("check_media_ready", { checks: ["image"] }), {
+        ready: false,
+        checks: [
+          {
+            name: "image",
+            ok: false,
+            code: "image_models_missing",
+            missingModels: ["COMFYUI_FLUX_VAE"],
+          },
+        ],
+      });
+      const imageArgs = {
         prompt: "A glass of milk",
         stylePreset: "cutout",
         transparentBackground: true,
+        idempotencyKey: "fixture-image-models",
+      };
+      const rejection = await client.callTool({ name: "generate_image", arguments: imageArgs });
+      assert.equal(rejection.isError, true);
+      assert.deepEqual(rejection.structuredContent, {
+        error: {
+          code: "image_models_missing",
+          stage: "prepare",
+          message: "The configured models are missing from ComfyUI.",
+        },
       });
+      imageHealth.ready = true;
+      const image = await complete("generate_image", imageArgs);
       const speech = await complete("generate_speech", {
         text: "It is",
         voice: "en-US-JennyNeural",
