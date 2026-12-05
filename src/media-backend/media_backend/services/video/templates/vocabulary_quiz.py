@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from ..ffmpeg_utils import VideoServiceError, probe_audio_duration
+from ..ffmpeg_utils import InvalidQuizAsset, VideoServiceError, probe_audio_duration
 from .text_layout import LEADING_PUNCTUATION, move_leading_punctuation_to_previous_line
 
 
@@ -947,7 +947,7 @@ def _audio_track(ffmpeg: str, params: dict, timeline: list[dict], target: Path, 
     if result.returncode or not target.is_file(): raise VideoServiceError("Could not compose quiz audio: " + result.stderr[-1000:])
 
 
-def prepare_vocabulary_quiz(ffmpeg: str, params: dict) -> tuple[dict, list[str]]:
+def prepare_vocabulary_quiz(ffmpeg: str, params: dict, check_cancelled=lambda: None) -> tuple[dict, list[str]]:
     working = Path(params["output_directory"]) / ".template"
     working.mkdir(parents=True, exist_ok=True)
     try:
@@ -955,7 +955,12 @@ def prepare_vocabulary_quiz(ffmpeg: str, params: dict) -> tuple[dict, list[str]]
         _write_countdown_beep(beep_path, _BEEP_STYLES["light"]["duration"])
         frames = []; durations = []; events = []; cursor = 0.0; tail = params["timing"]["speech_tail_seconds"]
         for qi, question in enumerate(params["questions"]):
-            q_audio = probe_audio_duration(ffmpeg, question["question_audio_path"]); a_audio = probe_audio_duration(ffmpeg, question["answer_audio_path"])
+            check_cancelled()
+            try:
+                q_audio = probe_audio_duration(ffmpeg, question["question_audio_path"])
+                a_audio = probe_audio_duration(ffmpeg, question["answer_audio_path"])
+            except VideoServiceError as error:
+                raise InvalidQuizAsset("Could not read quiz audio") from error
             question_duration = max(params["timing"]["minimum_question_seconds"], q_audio + tail)
             answer_duration = max(params["timing"]["minimum_answer_seconds"], a_audio + tail)
             question_frame = working / f"{qi:02d}-question.png"; _frame(question_frame, params, question, "question"); frames.append(str(question_frame)); durations.append(question_duration); events.append({"type": "audio", "path": question["question_audio_path"], "start": cursor}); cursor += question_duration
@@ -965,11 +970,13 @@ def prepare_vocabulary_quiz(ffmpeg: str, params: dict) -> tuple[dict, list[str]]
                 frame_duration = step_duration / animation_frames
                 events.append({"type": "beep", "strength": "light", "start": cursor})
                 for frame_index in range(animation_frames):
+                    check_cancelled()
                     count_frame = working / f"{qi:02d}-count-{value}-{frame_index:02d}.png"
                     _frame(count_frame, params, question, "question", value, (frame_index + 1) / animation_frames)
                     frames.append(str(count_frame)); durations.append(frame_duration)
                 cursor += step_duration
             answer_frame = working / f"{qi:02d}-answer.png"; _frame(answer_frame, params, question, "answer"); frames.append(str(answer_frame)); durations.append(answer_duration); events.append({"type": "audio", "path": question["answer_audio_path"], "start": cursor}); cursor += answer_duration
+        check_cancelled()
         track = working / "timeline.m4a"; _audio_track(ffmpeg, params, events, track, cursor, beep_path)
         generic = {"image_paths": frames, "audio_path": str(track), "output_directory": params["output_directory"], "width": params["width"], "height": params["height"], "fps": params["fps"], "transition": "none", "transition_seconds": 0, "image_durations_seconds": durations, "subtitles": [], "subtitle_language": "eng", "background_color": params["style"]["background_color"]}
         return generic, [str(working)]
@@ -978,7 +985,7 @@ def prepare_vocabulary_quiz(ffmpeg: str, params: dict) -> tuple[dict, list[str]]
         raise
 
 
-def create_vocabulary_quiz_pdf(params: dict) -> dict:
+def create_vocabulary_quiz_pdf(params: dict, check_cancelled=lambda: None) -> dict:
     output_directory = Path(params["output_directory"])
     output_directory.mkdir(parents=True, exist_ok=True)
     working = output_directory / ".quiz-pdf"
@@ -988,12 +995,14 @@ def create_vocabulary_quiz_pdf(params: dict) -> dict:
         question_frames = []
         answer_frames = []
         for qi, question in enumerate(params["questions"]):
+            check_cancelled()
             question_frame = working / f"{qi:02d}-question.png"
             answer_frame = working / f"{qi:02d}-answer.png"
             _frame(question_frame, params, question, "question")
             _frame(answer_frame, params, question, "answer")
             question_frames.append(question_frame)
             answer_frames.append(answer_frame)
+        check_cancelled()
         _write_side_by_side_pdf(pdf_path, question_frames, answer_frames)
         return {"path": pdf_path.name, "mime_type": "application/pdf", "size_bytes": pdf_path.stat().st_size}
     except Exception:

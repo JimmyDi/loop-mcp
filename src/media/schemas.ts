@@ -3,7 +3,12 @@ import { fileId } from "./types.ts";
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const sharedPath = z.string().min(1).max(4096);
-const outputDirectory = sharedPath
+export const idempotencyKey = z
+  .string()
+  .regex(/^[A-Za-z0-9._:-]{1,128}$/)
+  .optional()
+  .describe("Reuse the same key and inputs to recover a submission without creating another job.");
+export const outputDirectory = sharedPath
   .optional()
   .describe(
     "Existing directory inside the configured shared artifact root. Results are written in a new job subdirectory.",

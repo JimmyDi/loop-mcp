@@ -62,12 +62,15 @@ try {
     );
     assert.deepEqual(media.getServerVersion(), { name: "loop-mcp-media", version });
     assert.deepEqual((await media.listTools()).tools.map(({ name }) => name).sort(), [
+      "cancel_media_job",
+      "check_media_ready",
       "create_vocabulary_quiz_pdf",
       "create_vocabulary_quiz_video",
       "generate_image",
       "generate_speech",
       "get_media_job",
       "release_media_file",
+      "submit_vocabulary_quiz_pdf",
     ]);
   } finally {
     await media.close();

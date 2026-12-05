@@ -14,6 +14,7 @@ MEDIA_WRITE_ENDPOINTS = {
     "tts.create_job": False,
     "video.create_template_job": True,
     "video.vocabulary_quiz_pdf": True,
+    "video.create_pdf_job": True,
 }
 
 
@@ -41,6 +42,15 @@ def create_app() -> Flask:
     @app.get("/health/live")
     def health():
         return jsonify({"ok": True, "service": "loop-mcp-media-backend", "protocol_version": 1})
+
+    @app.post("/health/output")
+    def output_health():
+        value = request.get_json(silent=True)
+        try:
+            storage.check_output(value.get("directory") if isinstance(value, dict) else None)
+        except (StorageError, OSError):
+            return jsonify({"ok": False}), 503
+        return jsonify({"ok": True})
 
     for blueprint in (image_blueprint, tts_blueprint, video_blueprint):
         app.register_blueprint(blueprint)

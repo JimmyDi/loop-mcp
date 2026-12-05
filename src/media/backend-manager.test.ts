@@ -55,6 +55,8 @@ test("starts lazily, keeps queued jobs alive and restores results after shutdown
             await writeFile(join(path, "image.png"), "image");
             return { job_id: id, status: "succeeded", files: [{ path: "image.png" }] };
           },
+          cancel: async () => false as const,
+          check: async () => true,
           pdf: async () => ({ files: [] }),
         },
       };
@@ -71,7 +73,10 @@ test("starts lazily, keeps queued jobs alive and restores results after shutdown
   };
   const client = await connect();
   try {
-    assert.equal((await client.listTools()).tools.length, 6);
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    for (const name of ["check_media_ready", "cancel_media_job", "submit_vocabulary_quiz_pdf"]) {
+      assert.ok(names.includes(name));
+    }
     assert.equal(starts, 0);
     const jobs = await Promise.all(
       ["one", "two"].map(async (prompt) =>

@@ -56,7 +56,10 @@ class TtsService:
         except Exception as error:
             with self._lock:
                 if self._jobs[job_id]["status"] != "cancelled":
-                    self._jobs[job_id].update(status="failed", error=str(error))
+                    self._jobs[job_id].update(
+                        status="failed", error_code="output_unwritable" if isinstance(error, PermissionError) else "generation_failed",
+                        stage="write" if isinstance(error, PermissionError) else "generate",
+                    )
         finally:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)

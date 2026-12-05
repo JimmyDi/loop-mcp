@@ -32,6 +32,6 @@ For MCP-managed startup, install these dependencies and configure `LOOP_MCP_MEDI
 
 ## Verify
 
-`GET /health/live` checks that the backend is up. `/v1/image/health`, `/v1/tts/health`, and `/v1/video/health` check their corresponding dependencies.
+`GET /health/live` checks that the backend is up. `/v1/image/health`, `/v1/tts/health`, and `/v1/video/health` check their corresponding dependencies. The Edge TTS check reports installation status without calling the upstream service. `GET /v1/video/vocabulary-quiz/pdf/health` checks PDF support. `POST /health/output` with `{ "directory": "<absolute-directory>" }` verifies that the backend can write to the scratch root or a configured shared output directory.
 
 Run `python -m unittest discover -s tests -v` to test storage and authorization, image and TTS with provider fixtures, and a real PDF and FFmpeg video render. Tests use synthetic inputs and do not send requests to ComfyUI or Edge.

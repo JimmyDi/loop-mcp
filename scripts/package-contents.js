@@ -14,6 +14,8 @@ const modules = [
   "media/cli",
   "media/client",
   "media/files",
+  "media/idempotency",
+  "media/jobs",
   "media/schemas",
   "media/server",
   "media/shared-paths",

@@ -5,8 +5,11 @@ import subprocess
 import time
 import shutil
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Lock, Thread
 from uuid import uuid4
+
+from PIL import UnidentifiedImageError
 
 
 MAX_RETAINED_JOBS = 256
@@ -14,6 +17,7 @@ TERMINAL_STATUSES = {"succeeded", "failed", "cancelled"}
 
 
 from .ffmpeg_utils import (
+    InvalidQuizAsset,
     VideoServiceError,
     ffmpeg_path as _ffmpeg_path,
     probe_audio_duration as _probe_audio_duration,
@@ -30,6 +34,10 @@ def _close_process_streams(process) -> None:
         close = getattr(stream, "close", None)
         if close:
             close()
+
+
+class JobCancelled(Exception):
+    pass
 
 
 class VideoService:
@@ -59,41 +67,82 @@ class VideoService:
             raise ValidationError("template must be vocabulary_quiz")
         return {"files": [create_vocabulary_quiz_pdf(params)]}
 
-    def submit_template(self, params: dict) -> dict:
-        ffmpeg = _ffmpeg_path()
+    def _submit(self, worker, params: dict, **details) -> dict:
         job_id = uuid4().hex
         with self._lock:
             self._prune_jobs_locked()
             self._jobs[job_id] = {
-                "status": "queued",
-                "files": [],
-                "error": None,
-                "process": None,
-                "ffmpeg": ffmpeg,
-                "created_at": time.time(),
+                "status": "queued", "files": [], "process": None,
+                "created_at": time.time(), "stage": "prepare", **details,
             }
-        Thread(target=self._run_template, args=(job_id, params), daemon=True).start()
+        Thread(target=self._run_job, args=(job_id, worker, params), daemon=True).start()
         return {"job_id": job_id, "status": "queued"}
 
-    def _run_template(self, job_id: str, params: dict) -> None:
-        cleanup = []
-        try:
-            from .templates.vocabulary_quiz import prepare_vocabulary_quiz
+    def submit_template(self, params: dict) -> dict:
+        return self._submit(self._run_template, params, ffmpeg=_ffmpeg_path())
 
-            generic, cleanup = prepare_vocabulary_quiz(self._jobs[job_id]["ffmpeg"], params)
+    def submit_pdf(self, params: dict) -> dict:
+        return self._submit(self._run_pdf, params)
+
+    def _check_cancellation(self, job_id: str) -> None:
+        with self._lock:
+            if self._jobs[job_id].get("cancellation_requested"):
+                raise JobCancelled()
+
+    def _run_job(self, job_id: str, worker, params: dict) -> None:
+        try:
+            self._check_cancellation(job_id)
             with self._lock:
-                if self._jobs[job_id]["status"] == "cancelled":
-                    return
-            self._run(job_id, generic)
+                self._jobs[job_id]["status"] = "running"
+            worker(job_id, params)
         except Exception as error:
             with self._lock:
-                if self._jobs[job_id]["status"] != "cancelled":
-                    self._jobs[job_id].update(
-                        status="failed", error=str(error), process=None, finished_at=time.time()
-                    )
+                job = self._jobs[job_id]
+                if not job.get("cancellation_requested"):
+                    stage = job["stage"]
+                    if isinstance(error, PermissionError):
+                        code, stage = "output_unwritable", "write"
+                    elif isinstance(error, (UnidentifiedImageError, InvalidQuizAsset)):
+                        code = "invalid_asset"
+                    else:
+                        code = "render_failed"
+                    job.update(status="failed", error_code=code, stage=stage, finished_at=time.time())
+        finally:
+            with self._lock:
+                job = self._jobs[job_id]
+                if job.get("cancellation_requested"):
+                    job.update(status="cancelled", process=None, finished_at=time.time())
+
+    def _run_template(self, job_id: str, params: dict) -> None:
+        from .templates.vocabulary_quiz import prepare_vocabulary_quiz
+
+        generic, cleanup = prepare_vocabulary_quiz(
+            self._jobs[job_id]["ffmpeg"], params, lambda: self._check_cancellation(job_id),
+        )
+        try:
+            with self._lock:
+                self._jobs[job_id]["stage"] = "render"
+            self._run(job_id, generic)
         finally:
             for path in cleanup:
                 shutil.rmtree(path, ignore_errors=True)
+
+    def _run_pdf(self, job_id: str, params: dict) -> None:
+        from .templates.vocabulary_quiz import create_vocabulary_quiz_pdf
+
+        destination = Path(params["output_directory"])
+        with TemporaryDirectory(dir=destination) as staging:
+            with self._lock:
+                self._jobs[job_id]["stage"] = "render"
+            file = create_vocabulary_quiz_pdf(
+                {**params, "output_directory": staging}, lambda: self._check_cancellation(job_id),
+            )
+            with self._lock:
+                job = self._jobs[job_id]
+                if job.get("cancellation_requested"):
+                    return
+                os.replace(Path(staging) / file["path"], destination / file["path"])
+                job.update(status="succeeded", files=[file], finished_at=time.time())
 
     def _run(self, job_id: str, params: dict) -> None:
         output_directory = Path(params["output_directory"])
@@ -104,7 +153,7 @@ class VideoService:
         process = None
         try:
             with self._lock:
-                if self._jobs[job_id]["status"] == "cancelled":
+                if self._jobs[job_id].get("cancellation_requested"):
                     return
             ffmpeg = self._jobs[job_id]["ffmpeg"]
             audio_duration = (
@@ -153,7 +202,7 @@ class VideoService:
                 subtitle_index = len(params["image_paths"]) + (1 if audio_index is not None else 0)
                 command.extend(["-i", str(subtitle)])
             with self._lock:
-                if self._jobs[job_id]["status"] == "cancelled":
+                if self._jobs[job_id].get("cancellation_requested"):
                     return
             command.extend(["-filter_complex", filter_graph, "-map", video_output])
             if audio_index is not None:
@@ -203,7 +252,7 @@ class VideoService:
             )
             with self._lock:
                 job = self._jobs[job_id]
-                if job["status"] == "cancelled":
+                if job.get("cancellation_requested"):
                     self._terminate_process(process)
                     return
                 job.update(status="running", process=process, duration_seconds=total_duration)
@@ -232,12 +281,12 @@ class VideoService:
                     except ValueError:
                         continue
                     with self._lock:
-                        if self._jobs[job_id]["status"] != "cancelled":
+                        if not self._jobs[job_id].get("cancellation_requested"):
                             self._jobs[job_id]["out_time_seconds"] = current
             stderr_thread.join(timeout=2)
             _close_process_streams(process)
             with self._lock:
-                cancelled = self._jobs[job_id]["status"] == "cancelled"
+                cancelled = self._jobs[job_id].get("cancellation_requested")
             if cancelled:
                 return
             if process.returncode != 0 or not temporary.is_file():
@@ -254,7 +303,7 @@ class VideoService:
                     {"path": subtitle.name, "mime_type": "text/vtt", "size_bytes": subtitle.stat().st_size}
                 )
             with self._lock:
-                if self._jobs[job_id]["status"] == "cancelled":
+                if self._jobs[job_id].get("cancellation_requested"):
                     return
                 os.replace(temporary, target)
                 self._jobs[job_id].update(
@@ -264,12 +313,6 @@ class VideoService:
                     out_time_seconds=total_duration,
                     finished_at=time.time(),
                 )
-        except Exception as error:
-            with self._lock:
-                if self._jobs[job_id]["status"] != "cancelled":
-                    self._jobs[job_id].update(
-                        status="failed", error=str(error), process=None, finished_at=time.time()
-                    )
         finally:
             if process:
                 if process.poll() is None:
@@ -347,8 +390,7 @@ class VideoService:
             job = self._jobs.get(job_id)
             if not job or job["status"] in {"succeeded", "failed", "cancelled"}:
                 return False
-            job["status"] = "cancelled"
-            job["finished_at"] = time.time()
+            job["cancellation_requested"] = True
             process = job.get("process")
         if process and process.poll() is None:
             self._terminate_process(process)

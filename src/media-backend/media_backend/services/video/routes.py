@@ -40,6 +40,25 @@ def create_template_job():
         return jsonify({"error": {"code": "video_service_unavailable", "message": str(error)}}), 503
 
 
+@video_blueprint.get("/v1/video/vocabulary-quiz/pdf/health")
+def pdf_health():
+    try:
+        from PIL import Image, PdfImagePlugin
+
+        ok = bool(Image and PdfImagePlugin)
+    except ImportError:
+        ok = False
+    return jsonify({"ok": ok}), 200 if ok else 503
+
+
+@video_blueprint.post("/v1/video/vocabulary-quiz/pdf-jobs")
+def create_pdf_job():
+    try:
+        return jsonify(video_service.submit_pdf(parse_quiz_request(request.get_json(silent=True)))), 202
+    except ValidationError as error:
+        return jsonify({"error": {"code": "invalid_request", "message": str(error)}}), 400
+
+
 @video_blueprint.get("/v1/video/jobs/<job_id>")
 def get_job(job_id: str):
     result = video_service.get_job(job_id)
@@ -59,4 +78,5 @@ def stream_job(job_id: str):
 def cancel_job(job_id: str):
     if not video_service.cancel(job_id):
         return jsonify({"error": {"code": "job_not_cancellable", "message": "Video job cannot be cancelled"}}), 409
-    return jsonify({"job_id": job_id, "status": "cancelled"})
+    status = video_service.get_job(job_id)["status"]
+    return jsonify({"job_id": job_id, "status": "cancelled" if status == "cancelled" else "cancelling"})

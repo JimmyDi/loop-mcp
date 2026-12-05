@@ -407,7 +407,8 @@ class ComfyUiClient:
             return {"job_id": job_id, "status": "not_found", "files": []}
         with job["lock"]:
             if job["status"] in {"succeeded", "failed", "cancelled"}:
-                return {"job_id": job_id, "status": job["status"], "files": job["files"]}
+                return {"job_id": job_id, "status": job["status"], "files": job["files"],
+                        **({"error_code": "generation_failed", "stage": "generate"} if job["status"] == "failed" else {})}
             history = self._json_request(f"/history/{job_id}")
             record = history.get(job_id) if isinstance(history, dict) else None
             if not isinstance(record, dict):
@@ -416,7 +417,7 @@ class ComfyUiClient:
             if isinstance(status, dict) and status.get("status_str") == "error":
                 with self._jobs_lock:
                     job["status"] = "failed"
-                return {"job_id": job_id, "status": "failed", "files": []}
+                return {"job_id": job_id, "status": "failed", "files": [], "error_code": "generation_failed", "stage": "generate"}
 
             images = []
             outputs = record.get("outputs", {})

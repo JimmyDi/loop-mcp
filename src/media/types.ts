@@ -12,7 +12,7 @@ export const fileId = z
     return extra === undefined && jobId.safeParse(id).success && fileName.safeParse(name).success;
   }, "Use a fileId returned by a Media tool.");
 
-export const jobKind = z.enum(["image", "speech", "video"]);
+export const jobKind = z.enum(["image", "speech", "video", "pdf"]);
 export type JobKind = z.infer<typeof jobKind>;
 
 export const backendFile = z.object({ path: fileName });
@@ -27,6 +27,11 @@ export type JobRecord = z.infer<typeof jobRecord>;
 export const jobStatus = z.object({
   job_id: backendJobId,
   status: z.enum(["queued", "running", "succeeded", "failed", "cancelled", "not_found"]),
+  cancellation_requested: z.boolean().optional(),
+  error_code: z
+    .enum(["invalid_asset", "generation_failed", "render_failed", "output_unwritable"])
+    .optional(),
+  stage: z.enum(["prepare", "generate", "render", "write"]).optional(),
   files: z.array(backendFile).max(64).default([]),
   duration_seconds: z.number().optional(),
   out_time_seconds: z.number().optional(),
@@ -47,4 +52,15 @@ export type JobStatus = z.infer<typeof jobStatus>;
 export const isTerminalJob = (status: JobStatus["status"]) =>
   status !== "queued" && status !== "running";
 
-export class MediaError extends Error {}
+export class MediaError extends Error {
+  readonly code: string;
+  readonly stage: string;
+  readonly status?: number;
+
+  constructor(message: string, code = "media_error", stage = "request", status?: number) {
+    super(message);
+    this.code = code;
+    this.stage = stage;
+    this.status = status;
+  }
+}

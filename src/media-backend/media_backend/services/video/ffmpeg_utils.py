@@ -8,6 +8,10 @@ class VideoServiceError(RuntimeError):
     pass
 
 
+class InvalidQuizAsset(VideoServiceError):
+    pass
+
+
 def ffmpeg_path() -> str:
     configured = os.environ.get("FFMPEG_PATH", "").strip()
     if configured:
