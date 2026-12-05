@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-05
+
 ### Breaking Changes
 
 - Media MCP: rename the scratch directory to `loop-mcp-media/`. To retain existing job IDs, move the previous scratch directory’s job folders into the new directory before restarting. See [Media setup](README.md#media).
