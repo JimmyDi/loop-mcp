@@ -32,6 +32,7 @@ export const startBackendProcess = async (directory: string) => {
     env: {
       ...process.env,
       LOOP_MCP_MEDIA_DIRECTORY: directory,
+      PYTHONDONTWRITEBYTECODE: "1",
       LOOP_MCP_MANAGED_BACKEND: "1",
       LOCAL_SERVICE_TOKEN: token,
     },

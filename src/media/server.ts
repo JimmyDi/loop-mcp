@@ -6,8 +6,8 @@ import type { createMediaClient } from "./client.ts";
 import type { createMediaFiles } from "./files.ts";
 import type { QuizInput } from "./schemas.ts";
 import { imageInput, quizInput, speechInput } from "./schemas.ts";
-import type { JobKind, JobRecord } from "./types.ts";
-import { isTerminalJob, jobId, MediaError } from "./types.ts";
+import type { JobKind, JobRecord, JobStatus } from "./types.ts";
+import { fileId, isTerminalJob, jobId, MediaError } from "./types.ts";
 
 const metadata: { version: string } = JSON.parse(
   readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
@@ -33,35 +33,50 @@ export const createMediaServer = (
   track?: ReturnType<typeof createBackendManager>["track"],
 ) => {
   const server = new McpServer({ name: "loop-mcp-media", version: metadata.version });
+  const finish = async (id: string, snapshot: JobStatus) => {
+    if (!isTerminalJob(snapshot.status)) return;
+    await files.clearInputs(id);
+    await files.saveJobStatus(id, snapshot);
+  };
   const status = async (id: string, record: JobRecord, signal: AbortSignal) => {
     const stored = await files.readJobStatus(id);
     if (stored) return stored;
     const current = await backend.status(record.kind, record.backendId, signal);
-    if (current) await files.saveJobStatus(id, current);
-    return current;
+    const snapshot = current ?? {
+      job_id: record.backendId,
+      status: "not_found" as const,
+      files: [],
+    };
+    await finish(id, snapshot);
+    return snapshot;
   };
-  const submit = async (kind: JobKind, data: object, signal: AbortSignal) => {
-    const output = await files.allocate();
+  const submit = async (
+    kind: JobKind,
+    data: object,
+    signal: AbortSignal,
+    output: Awaited<ReturnType<typeof files.allocate>>,
+  ) => {
     const job = await backend.submit(kind, { ...data, output_directory: output.path }, signal);
-    const record = { kind, backendId: job.job_id };
+    const record = { kind, backendId: job.job_id, outputDirectory: output.outputDirectory };
     await files.saveJob(output.id, record);
     if (isTerminalJob(job.status)) {
-      await files.saveJobStatus(output.id, job);
+      await finish(output.id, job);
     } else {
       track?.(output.id, async (pollSignal) => {
         const snapshot = await status(output.id, record, pollSignal);
-        if (snapshot) return isTerminalJob(snapshot.status);
-        await files.saveJobStatus(output.id, {
-          job_id: record.backendId,
-          status: "not_found",
-          files: [],
-        });
-        return true;
+        return isTerminalJob(snapshot.status);
       });
     }
     return { jobId: output.id, kind, status: job.status };
   };
-  const quizPayload = async (input: QuizInput) => ({
+  const resolveQuestions = async <T>(questions: Promise<T>[]) => {
+    const results = await Promise.allSettled(questions);
+    return results.map((result) => {
+      if (result.status === "rejected") throw result.reason;
+      return result.value;
+    });
+  };
+  const quizPayload = async (input: QuizInput, id: string) => ({
     template: "vocabulary_quiz",
     title: input.title,
     width: input.width,
@@ -73,8 +88,8 @@ export const createMediaServer = (
       minimum_question_seconds: input.timing?.minimumQuestionSeconds,
       minimum_answer_seconds: input.timing?.minimumAnswerSeconds,
     },
-    questions: await Promise.all(
-      input.questions.map(async (question) => ({
+    questions: await resolveQuestions(
+      input.questions.map(async (question, index) => ({
         sentence_with_blank: question.sentenceWithBlank,
         answer: question.answer,
         sentence_with_answer: question.sentenceWithAnswer,
@@ -83,22 +98,62 @@ export const createMediaServer = (
         phonetic: question.phonetic,
         question_speech_text: question.questionSpeechText,
         image_presentation: question.imagePresentation,
-        image_path: await files.resolveFile(question.imageFileId),
-        question_audio_path: await files.resolveFile(question.questionAudioFileId),
-        answer_audio_path: await files.resolveFile(question.answerAudioFileId),
+        image_path: await files.resolveInput(
+          {
+            id: question.imageFileId,
+            path: question.imagePath,
+            base64: question.imageBase64,
+          },
+          id,
+          [index, "image.png"].join("-"),
+          local,
+        ),
+        question_audio_path: await files.resolveInput(
+          {
+            id: question.questionAudioFileId,
+            path: question.questionAudioPath,
+            base64: question.questionAudioBase64,
+          },
+          id,
+          [index, "questionAudio.mp3"].join("-"),
+          local,
+        ),
+        answer_audio_path: await files.resolveInput(
+          {
+            id: question.answerAudioFileId,
+            path: question.answerAudioPath,
+            base64: question.answerAudioBase64,
+          },
+          id,
+          [index, "answerAudio.mp3"].join("-"),
+          local,
+        ),
       })),
     ),
   });
+
+  const prepareQuiz = async (input: QuizInput) => {
+    const output = await files.allocate(input.outputDirectory);
+    try {
+      return { output, body: await quizPayload(input, output.id) };
+    } catch (error) {
+      await files.abandon(output);
+      throw error;
+    }
+  };
 
   server.registerTool(
     "generate_image",
     {
       description:
-        "Submit an image generation job. Poll get_media_job for the output and its fileId.",
+        "Generate a standalone PNG from a prompt with optional dimensions, negative prompt, style and transparency. Poll get_media_job for the output.",
       inputSchema: imageInput,
     },
-    ({ negativePrompt, stylePreset, transparentBackground, ...input }, { signal }) =>
-      runTool(() =>
+    (
+      { outputDirectory, negativePrompt, stylePreset, transparentBackground, ...input },
+      { signal },
+    ) =>
+      runTool(async () =>
         submit(
           "image",
           {
@@ -108,6 +163,7 @@ export const createMediaServer = (
             transparent_background: transparentBackground,
           },
           signal,
+          await files.allocate(outputDirectory),
         ),
       ),
   );
@@ -115,35 +171,48 @@ export const createMediaServer = (
     "generate_speech",
     {
       description:
-        "Submit Edge TTS speech synthesis. Poll get_media_job for the MP3 and its fileId.",
+        "Generate a standalone MP3 from text using Edge TTS with optional voice, rate, pitch and volume. Poll get_media_job for the MP3.",
       inputSchema: speechInput,
     },
-    (input, { signal }) => runTool(() => submit("speech", input, signal)),
+    ({ outputDirectory, ...input }, { signal }) =>
+      runTool(async () => submit("speech", input, signal, await files.allocate(outputDirectory))),
   );
   server.registerTool(
     "create_vocabulary_quiz_video",
     {
       description:
-        "Submit a vocabulary quiz video using fileIds from completed Media image and speech jobs. Poll get_media_job for the MP4.",
-      inputSchema: quizInput,
-    },
-    (input, { signal }) => runTool(async () => submit("video", await quizPayload(input), signal)),
-  );
-  server.registerTool(
-    "create_vocabulary_quiz_pdf",
-    {
-      description:
-        "Generate a companion PDF using the same vocabulary quiz inputs and Media fileIds as the video.",
+        "Submit a vocabulary quiz video using shared paths, Media file IDs, or HTTP Base64 uploads. Poll get_media_job for the MP4.",
       inputSchema: quizInput,
     },
     (input, { signal }) =>
       runTool(async () => {
-        const body = await quizPayload(input);
-        const output = await files.allocate();
+        const { output, body } = await prepareQuiz(input);
+        return submit("video", body, signal, output);
+      }),
+  );
+  server.registerTool(
+    "create_vocabulary_quiz_pdf",
+    {
+      description: "Generate a companion PDF using the same vocabulary quiz inputs as the video.",
+      inputSchema: quizInput,
+    },
+    (input, { signal }) =>
+      runTool(async () => {
+        const { output, body } = await prepareQuiz(input);
         const pdf = await backend.pdf({ ...body, output_directory: output.path }, signal);
         if (pdf.files[0].path !== "quiz.pdf")
           throw new MediaError("Media backend returned no quiz PDF.");
-        return { files: [await files.describeFile(output.id, "quiz.pdf", local)] };
+        if (output.outputDirectory) {
+          await files.saveJob(output.id, {
+            kind: "video",
+            backendId: output.id,
+            outputDirectory: output.outputDirectory,
+          });
+        }
+        await finish(output.id, { job_id: output.id, status: "succeeded", files: pdf.files });
+        return {
+          files: [await files.describeFile(output.id, "quiz.pdf", local, output.outputDirectory)],
+        };
       }),
   );
   server.registerTool(
@@ -158,7 +227,6 @@ export const createMediaServer = (
         const record = await files.readJob(id);
         if (!record) return { jobId: id, status: "not_found" };
         const job = await status(id, record, signal);
-        if (!job) return { jobId: id, status: "not_found" };
         if (job.status === "succeeded" && !job.files.length) {
           throw new MediaError("Media backend reported success without any files.");
         }
@@ -172,9 +240,26 @@ export const createMediaServer = (
           ...(job.sentence_timings !== undefined ? { sentenceTimings: job.sentence_timings } : {}),
           files:
             job.status === "succeeded"
-              ? await Promise.all(job.files.map(({ path }) => files.describeFile(id, path, local)))
+              ? await Promise.all(
+                  job.files.map(({ path }) =>
+                    files.describeFile(id, path, local, record.outputDirectory),
+                  ),
+                )
               : [],
         };
+      }),
+  );
+  server.registerTool(
+    "release_media_file",
+    {
+      description:
+        "Remove a scratch file after saving a durable copy. Shared artifacts stay in the supplied directory.",
+      inputSchema: { fileId },
+    },
+    ({ fileId: ref }) =>
+      runTool(async () => {
+        await files.release(ref);
+        return { fileId: ref, released: true };
       }),
   );
   return server;

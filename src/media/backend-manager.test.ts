@@ -71,7 +71,7 @@ test("starts lazily, keeps queued jobs alive and restores results after shutdown
   };
   const client = await connect();
   try {
-    assert.equal((await client.listTools()).tools.length, 5);
+    assert.equal((await client.listTools()).tools.length, 6);
     assert.equal(starts, 0);
     const jobs = await Promise.all(
       ["one", "two"].map(async (prompt) =>

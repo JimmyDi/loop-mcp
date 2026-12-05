@@ -46,6 +46,4 @@ def artifacts_output_directory(value) -> str:
     if not isinstance(value, str) or not Path(value).is_absolute():
         raise ValidationError("output_directory must be an absolute path")
     output_path = Path(value).resolve()
-    if ".sedona" not in output_path.parts or "artifacts" not in output_path.parts:
-        raise ValidationError("output_directory must be inside a .sedona/artifacts directory")
     return str(output_path)

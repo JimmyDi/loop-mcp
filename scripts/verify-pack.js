@@ -67,6 +67,7 @@ try {
       "generate_image",
       "generate_speech",
       "get_media_job",
+      "release_media_file",
     ]);
   } finally {
     await media.close();

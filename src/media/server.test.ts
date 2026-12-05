@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -59,9 +59,9 @@ const fixtureBackend = () => {
       if (req.url === "/v1/video/template-jobs" || req.url === "/v1/video/vocabulary-quiz/pdf") {
         assert.equal(body.template, "vocabulary_quiz");
         assert.equal(body.questions[0].sentence_with_blank, "It is ____.");
-        assert.equal(await readFile(body.questions[0].image_path, "utf8"), "image.png");
-        assert.equal(await readFile(body.questions[0].question_audio_path, "utf8"), "speech.mp3");
-        assert.equal(await readFile(body.questions[0].answer_audio_path, "utf8"), "speech.mp3");
+        assert.match(await readFile(body.questions[0].image_path, "utf8"), /image\.png$/);
+        assert.match(await readFile(body.questions[0].question_audio_path, "utf8"), /speech\.mp3$/);
+        assert.match(await readFile(body.questions[0].answer_audio_path, "utf8"), /speech\.mp3$/);
       }
       if (req.url === "/v1/video/vocabulary-quiz/pdf") {
         await writeFile(join(path, "quiz.pdf"), "quiz.pdf");
@@ -104,6 +104,8 @@ const fileResult = z.object({
 for (const mode of ["stdio", "http"] as const) {
   test(["submits, polls, renders and delivers media over", mode].join(" "), async () => {
     const directory = await mkdtemp(join(tmpdir(), "mcp-media-"));
+    const shared = join(await realpath(directory), "session-artifacts");
+    await mkdir(shared);
     const backend = fixtureBackend();
     const client = new Client({ name: "media-test", version: "1" });
     let http: Server | undefined;
@@ -119,12 +121,13 @@ for (const mode of ["stdio", "http"] as const) {
             env: {
               LOOP_MCP_MEDIA_URL: endpoint.href,
               LOOP_MCP_MEDIA_DIRECTORY: directory,
+              LOOP_MCP_MEDIA_ARTIFACT_ROOT: shared,
               LOOP_MCP_MEDIA_TOKEN: "fixture-backend",
             },
           }),
         );
       } else {
-        const files = await createMediaFiles(directory);
+        const files = await createMediaFiles(directory, shared);
         const backendClient = createMediaClient(endpoint.href, "fixture-backend");
         http = createHttp(
           () => createMediaServer(backendClient, files, false),
@@ -185,6 +188,67 @@ for (const mode of ["stdio", "http"] as const) {
       const pdf = fileResult.parse(await call("create_vocabulary_quiz_pdf", quiz)).files[0];
       assert.equal(video.name, "video.mp4");
       assert.equal(pdf.name, "quiz.pdf");
+      const sharedImage = await complete("generate_image", {
+        prompt: "A glass of milk",
+        stylePreset: "cutout",
+        transparentBackground: true,
+        outputDirectory: shared,
+      });
+      assert.ok(sharedImage.path?.startsWith(shared));
+      assert.ok(sharedImage.path);
+      assert.equal(await readFile(sharedImage.path, "utf8"), "image.png");
+      const sharedRelease = await client.callTool({
+        name: "release_media_file",
+        arguments: { fileId: sharedImage.fileId },
+      });
+      assert.equal(sharedRelease.isError, true);
+      const [sharedJob] = sharedImage.fileId.split("/");
+      const scratch = join(directory, "loop-mcp-media");
+      await assert.rejects(readFile(join(scratch, sharedJob, "image.png")), { code: "ENOENT" });
+      const invalid = await client.callTool({
+        name: "generate_image",
+        arguments: {
+          prompt: "A glass of milk",
+          outputDirectory: directory,
+        },
+      });
+      assert.equal(invalid.isError, true);
+      const {
+        imageFileId: _image,
+        questionAudioFileId,
+        answerAudioFileId,
+        ...question
+      } = quiz.questions[0];
+      const sharedPdf = fileResult.parse(
+        await call("create_vocabulary_quiz_pdf", {
+          outputDirectory: shared,
+          questions: [
+            { ...question, imagePath: sharedImage.path, questionAudioFileId, answerAudioFileId },
+          ],
+        }),
+      ).files[0];
+      assert.ok(sharedPdf.path?.startsWith(shared));
+      if (httpOrigin) {
+        const audio = Buffer.from("ID3speech.mp3").toString("base64");
+        const uploaded = await complete("create_vocabulary_quiz_video", {
+          questions: [
+            {
+              ...question,
+              imageBase64: Buffer.concat([
+                Buffer.from("89504e470d0a1a0a", "hex"),
+                Buffer.from("image.png"),
+              ]).toString("base64"),
+              questionAudioBase64: audio,
+              answerAudioBase64: audio,
+            },
+          ],
+        });
+        const [uploadJob] = uploaded.fileId.split("/");
+        await assert.rejects(readFile(join(scratch, uploadJob, "inputs", "0-image.png")), {
+          code: "ENOENT",
+        });
+      }
+
       for (const file of [image, speech, video, pdf]) {
         if (httpOrigin) {
           assert.equal(file.path, undefined);
@@ -202,6 +266,19 @@ for (const mode of ["stdio", "http"] as const) {
           assert.equal(await readFile(file.path, "utf8"), file.name);
         }
       }
+      await call("release_media_file", { fileId: video.fileId });
+      await call("release_media_file", { fileId: video.fileId });
+      const [videoJob] = video.fileId.split("/");
+      assert.deepEqual(
+        z
+          .object({ status: z.string(), files: z.array(z.object({ available: z.boolean() })) })
+          .parse(await call("get_media_job", { jobId: videoJob })),
+        { status: "succeeded", files: [{ available: false }] },
+      );
+      const store = await createMediaFiles(directory, shared);
+      await store.expire(0, Date.now() + 1000);
+      assert.equal(await readFile(sharedImage.path, "utf8"), "image.png");
+      await assert.rejects(readFile(join(scratch, image.fileId)), { code: "ENOENT" });
     } finally {
       await client.close();
       http?.closeAllConnections();

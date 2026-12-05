@@ -2,10 +2,17 @@ import { z } from "zod";
 import { fileId } from "./types.ts";
 
 const text = (max: number) => z.string().trim().min(1).max(max);
+const sharedPath = z.string().min(1).max(4096);
+const outputDirectory = sharedPath
+  .optional()
+  .describe(
+    "Existing directory inside the configured shared artifact root. Results are written in a new job subdirectory.",
+  );
 const dimension = (min: number, max: number, multiple: number) =>
   z.number().int().min(min).max(max).multipleOf(multiple).optional();
 
 export const imageInput = {
+  outputDirectory,
   prompt: text(10_000),
   negativePrompt: z.string().max(10_000).optional(),
   width: dimension(256, 2048, 8),
@@ -23,6 +30,7 @@ const percent = z
   .regex(/^[+-]\d+%$/)
   .optional();
 export const speechInput = {
+  outputDirectory,
   text: text(10_000),
   voice: text(100).optional(),
   rate: percent,
@@ -42,13 +50,32 @@ const quizQuestion = z.strictObject({
   supportingTranslationAnswer: text(80),
   phonetic: text(100),
   questionSpeechText: text(300),
-  imageFileId: fileId.refine((value) => value.endsWith(".png")),
-  questionAudioFileId: fileId.refine((value) => value.endsWith(".mp3")),
-  answerAudioFileId: fileId.refine((value) => value.endsWith(".mp3")),
+  imagePath: sharedPath.optional(),
+  imageBase64: z
+    .base64()
+    .min(4)
+    .max(4 * 1024 * 1024)
+    .optional(),
+  imageFileId: fileId.refine((value) => value.endsWith(".png")).optional(),
+  questionAudioPath: sharedPath.optional(),
+  questionAudioBase64: z
+    .base64()
+    .min(4)
+    .max(4 * 1024 * 1024)
+    .optional(),
+  questionAudioFileId: fileId.refine((value) => value.endsWith(".mp3")).optional(),
+  answerAudioPath: sharedPath.optional(),
+  answerAudioBase64: z
+    .base64()
+    .min(4)
+    .max(4 * 1024 * 1024)
+    .optional(),
+  answerAudioFileId: fileId.refine((value) => value.endsWith(".mp3")).optional(),
   imagePresentation: z.enum(["contain", "photo"]).optional(),
 });
 
 export const quizInput = {
+  outputDirectory,
   title: text(120).optional(),
   questions: z.array(quizQuestion).min(1).max(20),
   width: dimension(540, 2160, 2),

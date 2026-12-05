@@ -1,4 +1,5 @@
 import { list } from "tar";
+import manifest from "../package.json" with { type: "json" };
 
 const publicFiles = ["package.json", "README.md", "LICENSE"];
 const modules = [
@@ -15,12 +16,15 @@ const modules = [
   "media/files",
   "media/schemas",
   "media/server",
+  "media/shared-paths",
   "media/types",
   "shared/cli",
   "shared/http",
   "shared/types",
 ];
+export const backendFiles = manifest.files.filter((name) => name.startsWith("src/media-backend/"));
 const requiredFiles = new Set([
+  ...backendFiles.map((name) => `package/${name}`),
   ...publicFiles.map((name) => `package/${name}`),
   ...modules.map((name) => `package/dist/${name}.js`),
 ]);
@@ -33,6 +37,14 @@ const allowedDirectories = new Set([
   "package/dist",
   ...modules.map((name) => `package/dist/${name.split("/")[0]}`),
 ]);
+for (const name of backendFiles) {
+  const parts = ["package", ...name.split("/")];
+  parts.pop();
+  while (parts.length) {
+    allowedDirectories.add(parts.join("/"));
+    parts.pop();
+  }
+}
 const sourceLocation =
   /(?:\/\/|\/\*)\s*[#@]\s*(?:sourceMappingURL|sourceURL)\s*=|(?:["']sourcesContent["']|\bsourcesContent)\s*:/;
 const maxCodeBytes = 8 * 1024 * 1024;

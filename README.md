@@ -54,15 +54,16 @@ Set `LOOP_MCP_TOOLS` to a comma-separated allowlist of tool names to expose a su
 
 Run the [standalone Python media backend](src/media-backend/README.md) from this repository, or connect an existing compatible deployment.
 
-Media connects to an independently running media backend that implements the image, Edge TTS, and vocabulary quiz endpoints. The MCP process and backend must see the same output directory at the same absolute path. Use a directory writable by both processes. Media creates `.sedona/artifacts/media-mcp/<jobId>/` under it for backend compatibility.
+Media connects to an independently running media backend that implements the image, Edge TTS, and vocabulary quiz endpoints. The MCP process and backend must see the same output directory at the same absolute path. Use a directory writable by both processes. Media stores job records and scratch files under `loop-mcp-media/<jobId>/` inside `LOOP_MCP_MEDIA_DIRECTORY`. To retain jobs from 0.2.0, let active jobs finish and stop both processes. Move the previous scratch directory’s job folders into `loop-mcp-media/` and restart with matching MCP and backend versions.
 
 | Environment variable | Purpose |
 | --- | --- |
 | `LOOP_MCP_MEDIA_MODE` | `external` (default) connects to a running backend. `managed` starts its own Python backend when a tool needs it. |
 | `LOOP_MCP_MEDIA_URL` | Media backend HTTP(S) origin in external mode. |
-| `LOOP_MCP_MEDIA_BACKEND_DIR` | Absolute path to the Python backend source directory in managed mode. Defaults to `src/media-backend` in a checkout. |
+| `LOOP_MCP_MEDIA_BACKEND_DIR` | Optional override for the bundled Python backend directory. |
 | `LOOP_MCP_MEDIA_PYTHON` | Optional Python executable for managed mode. Defaults to the backend's local `.venv` when present. |
-| `LOOP_MCP_MEDIA_DIRECTORY` | Absolute base directory on the shared filesystem. Required. |
+| `LOOP_MCP_MEDIA_DIRECTORY` | Absolute directory for job metadata and temporary files. Required. |
+| `LOOP_MCP_MEDIA_ARTIFACT_ROOT` | Optional absolute root for shared input and output paths, separate from scratch storage. Configure the same root on the external Python backend when using external mode. |
 | `LOOP_MCP_MEDIA_TOKEN` | Backend bearer token for external mode. Set it to the backend’s `LOCAL_SERVICE_TOKEN` if configured. |
 | `LOOP_MCP_HTTP_TOKEN` | Separate client bearer token, required only for Streamable HTTP. |
 
@@ -78,20 +79,23 @@ From a checkout, start the listener with the desired environment. The example us
 node src/media/cli.ts --transport http --port 8788 --env-file PATH
 ```
 
-Connect to `http://127.0.0.1:8788/mcp` with `Authorization: Bearer <client-token>`. For downloads, resolve each returned `downloadPath` against the same origin and send the same authorization header. HTTP tool results omit filesystem paths. All clients with the HTTP token share the same Media instance and file scope. Use separate deployments and tokens for separate trust groups, and use HTTPS for remote connections.
+Connect to `http://127.0.0.1:8788/mcp` with `Authorization: Bearer <client-token>`. For downloads, resolve each returned `downloadPath` against the same origin and send the same authorization header. HTTP scratch results use download paths. Shared results return filesystem paths. All clients with the HTTP token share the same Media instance and file scope. Use separate deployments and tokens for separate trust groups, and use HTTPS for remote connections.
 
 ### Managed Python lifecycle
 
-Set `LOOP_MCP_MEDIA_MODE=managed` and `LOOP_MCP_MEDIA_DIRECTORY` before starting either transport. Install the [Python dependencies](src/media-backend/README.md) once. When launching the npm package, point `LOOP_MCP_MEDIA_BACKEND_DIR` at that installed Python backend directory. Leave the external backend URL and token unset.
+Set `LOOP_MCP_MEDIA_MODE=managed` and `LOOP_MCP_MEDIA_DIRECTORY` before starting either transport. The npm package includes the Python source, workflow JSON and requirements. Install the [Python dependencies](src/media-backend/README.md) in an available Python environment once. The launcher uses the bundled backend automatically. Point `LOOP_MCP_MEDIA_PYTHON` to the environment’s interpreter if needed. Leave the external backend URL and token unset.
 
-The first operation that requires Python starts one child process on an automatically assigned loopback port. Tool discovery, cached job status, and HTTP downloads can run without Python. Media MCP polls queued and running jobs even when the client stops polling. After the last active job and request finish, five minutes of inactivity shuts down only this child. Terminal job snapshots are stored with outputs so `get_media_job` can reopen completed results across process restarts. On CLI exit, the managed Python process shuts down and in-progress jobs may be interrupted. ComfyUI runs separately.
+The first operation that requires Python starts one child process on an automatically assigned loopback port. Tool discovery, cached job status, and HTTP downloads can run without Python. Media MCP polls queued and running jobs even when the client stops polling. After the last active job and request finish, five minutes of inactivity shuts down only this child. Terminal job snapshots are stored in the metadata directory so `get_media_job` can reopen completed results across process restarts. On CLI exit, the managed Python process shuts down and in-progress jobs may be interrupted. ComfyUI runs separately.
 
 ### Tools and workflow
 
-1. Submit `generate_image` and `generate_speech`, then poll `get_media_job` with each `jobId` until it reaches a terminal status. Poll with a short delay while the status is `queued` or `running`.
-2. Pass the returned `fileId` values as `imageFileId`, `questionAudioFileId` and `answerAudioFileId` in each `create_vocabulary_quiz_video` question. Poll the video job in the same way. Existing workflows that used session artifact IDs must pass these Media file IDs instead.
-3. Optionally call `create_vocabulary_quiz_pdf` with the same quiz input. This is a separate synchronous request with a 45-second backend deadline. It returns a file result without requiring another status call.
-4. Use the `path` returned over STDIO to import local files into your client, or use `downloadPath` over HTTP. Input media for quizzes must come from this Media deployment. Job and file records stay in the configured directory until removed by its operator. Active job status is available while the backend retains the job.
+- `generate_image` generates PNG independently from `prompt`. Optional inputs include `width`, `height`, `negativePrompt`, `stylePreset`, and `transparentBackground`. ComfyUI runs independently and defaults to `http://127.0.0.1:8188`. An alternative ComfyUI-compatible endpoint can be supplied with `COMFYUI_BASE_URL`. Other image APIs require an adapter.
+- `generate_speech` generates MP3 independently from `text`, with optional `voice`, `rate`, `pitch`, and `volume`.
+- Submit image, speech and video jobs, then poll `get_media_job` while queued or running. `create_vocabulary_quiz_pdf` returns its files directly.
+
+**Shared filesystem.** Set `LOOP_MCP_MEDIA_ARTIFACT_ROOT` to the allowed root and pass an existing session directory as `outputDirectory`. Each operation writes directly into a new job subdirectory below that directory. Subsequent quiz calls can use `imagePath`, `questionAudioPath` and `answerAudioPath`. The assigned directory and files must be accessible at the same path to MCP and Python. Shared outputs remain under the caller’s ownership. Clients that support in-place artifact registration can register the returned paths directly.
+
+**HTTP without a shared filesystem.** Supply each quiz input using its Media FileId, or upload PNG/MP3 using `imageBase64`, `questionAudioBase64` and `answerAudioBase64`. Supply exactly one FileId, Path or Base64 field per asset. Each Base64 field is limited to 4 MiB of encoded data and the entire HTTP request is limited to 12 MiB. Staged uploads are cleared when the job reaches a terminal state. Download outputs using `downloadPath` and call `release_media_file` with the `fileId` after saving the file. The same release tool works for STDIO scratch output. Completed scratch outputs expire after 24 hours. Job status remains queryable and removed results report `available: false`.
 
 ## Security
 
