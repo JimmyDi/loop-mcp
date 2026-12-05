@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-05
+
+### Breaking Changes
+
+- Media MCP: failed `get_media_job` results now return an error object. Read `error.message` for display and `error.code` and `error.stage` for handling.
+
 ### Added
 
 - Media MCP: optionally add a text watermark to vocabulary quiz videos and PDF cards through `style.watermark.text`.
