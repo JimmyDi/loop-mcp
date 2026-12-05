@@ -1,5 +1,6 @@
 import type { startBackendProcess } from "./backend-process.ts";
 import type { createMediaClient } from "./client.ts";
+import { MediaError } from "./types.ts";
 
 type Backend = Awaited<ReturnType<typeof startBackendProcess>>;
 type Client = ReturnType<typeof createMediaClient>;
@@ -50,12 +51,28 @@ export const createBackendManager = (
   };
 
   const use = async <T>(signal: AbortSignal, call: (client: Client) => Promise<T>) => {
-    signal.throwIfAborted();
+    if (signal.aborted)
+      throw new MediaError(
+        "The operation was cancelled before dispatch.",
+        "request_cancelled",
+        "connect",
+      );
     clearIdle();
     requests++;
     try {
-      const running = await ensure();
-      signal.throwIfAborted();
+      const running = await ensure().catch((error: unknown) => {
+        throw new MediaError(
+          error instanceof MediaError ? error.message : "Could not start the media backend.",
+          "backend_start_failed",
+          "connect",
+        );
+      });
+      if (signal.aborted)
+        throw new MediaError(
+          "The operation was cancelled before dispatch.",
+          "request_cancelled",
+          "connect",
+        );
       return await call(running.client);
     } finally {
       requests--;
@@ -95,6 +112,9 @@ export const createBackendManager = (
     submit: (kind, data, signal) =>
       use(signal, (current) => current.submit(kind, data, AbortSignal.timeout(45_000))),
     status: (kind, id, signal) => use(signal, (current) => current.status(kind, id, signal)),
+    cancel: (kind, id, signal) => use(signal, (current) => current.cancel(kind, id, signal)),
+    check: (kind, directory, signal) =>
+      use(signal, (current) => current.check(kind, directory, signal)),
     pdf: (data, signal) => use(signal, (current) => current.pdf(data, signal)),
   };
   return { client, track };

@@ -22,6 +22,8 @@ const distribution = [
   "dist/media/cli.js",
   "dist/media/client.js",
   "dist/media/files.js",
+  "dist/media/idempotency.js",
+  "dist/media/jobs.js",
   "dist/media/schemas.js",
   "dist/media/server.js",
   "dist/media/shared-paths.js",

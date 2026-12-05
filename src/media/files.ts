@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { constants } from "node:fs";
 import {
+  access,
   link,
   lstat,
   mkdir,
@@ -15,6 +17,7 @@ import {
 import { dirname, extname, isAbsolute, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { FileDownload } from "../shared/types.ts";
+import { createIdempotency } from "./idempotency.ts";
 import { checkedPath, inside } from "./shared-paths.ts";
 import type { JobRecord, JobStatus } from "./types.ts";
 import {
@@ -45,11 +48,22 @@ export const createMediaFiles = async (directory: string, artifactRoot?: string)
   if (shared) await checkedPath(shared, shared, true);
   if (shared && (inside(root, shared) || inside(shared, root)))
     throw new MediaError("Artifact root and Media scratch storage must be separate.");
+  const checkOutput = async (directory?: string) => {
+    try {
+      const parent = directory === undefined ? root : await checkedPath(shared, directory, true);
+      await access(parent, constants.W_OK | constants.X_OK);
+      return parent;
+    } catch {
+      throw new MediaError(
+        "The output directory must be writable and within the configured media root.",
+        "output_unwritable",
+        "prepare",
+      );
+    }
+  };
   const allocate = async (directory?: string) => {
     const id = randomUUID();
-    const parent = directory === undefined ? root : await checkedPath(shared, directory, true);
-    if (directory !== undefined && inside(root, parent))
-      throw new MediaError("Use an artifact directory outside Media scratch storage.");
+    const parent = await checkOutput(directory);
     const path = join(parent, id);
     const metadata = join(root, id);
     await mkdir(metadata, { mode: 0o700 });
@@ -81,26 +95,30 @@ export const createMediaFiles = async (directory: string, artifactRoot?: string)
     const status = await readMetadata(id, "job-status.json");
     return status === undefined ? undefined : jobStatus.parse(status);
   };
-  const saveJobStatus = async (id: string, status: JobStatus) => {
-    if (!isTerminalJob(status.status)) return;
+  const writeMetadata = async (id: string, name: string, value: JobRecord | JobStatus) => {
     const folder = join(root, jobId.parse(id));
     const temporary = join(folder, `${randomUUID()}.tmp`);
     try {
-      await writeFile(temporary, JSON.stringify(status), { flag: "wx", mode: 0o600 });
-      await link(temporary, join(folder, "job-status.json"));
+      await writeFile(temporary, JSON.stringify(value), { flag: "wx", mode: 0o600 });
+      await link(temporary, join(folder, name));
+      return true;
     } catch (error) {
-      if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+      throw error;
     } finally {
       await unlink(temporary).catch((error) => {
         if (error.code !== "ENOENT") throw error;
       });
     }
   };
-  const saveJob = (id: string, record: JobRecord) =>
-    writeFile(join(root, jobId.parse(id), "job.json"), JSON.stringify(record), {
-      flag: "wx",
-      mode: 0o600,
-    });
+  const saveJobStatus = async (id: string, status: JobStatus) => {
+    if (isTerminalJob(status.status)) await writeMetadata(id, "job-status.json", status);
+  };
+  const saveJob = async (id: string, record: JobRecord) => {
+    if (!(await writeMetadata(id, "job.json", record))) {
+      throw new MediaError("The job record already exists.", "job_record_conflict", "submit");
+    }
+  };
   const resolveFile = async (id: string, outputDirectory?: string) => {
     const [job, name] = fileId.parse(id).split("/");
     const folder = outputDirectory
@@ -247,6 +265,8 @@ export const createMediaFiles = async (directory: string, artifactRoot?: string)
   };
   return {
     allocate,
+    checkOutput,
+    idempotency: createIdempotency(root),
     readJob,
     saveJob,
     readJobStatus,

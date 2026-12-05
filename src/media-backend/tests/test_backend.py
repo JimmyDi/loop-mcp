@@ -6,6 +6,7 @@ import unittest
 import wave
 from io import BytesIO
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -37,14 +38,14 @@ class MediaBackendTest(unittest.TestCase):
         path.mkdir()
         return path
 
-    def poll(self, path):
+    def poll(self, path, expected="succeeded"):
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             response = self.client.get(path, headers=self.headers)
             self.assertEqual(response.status_code, 200)
             snapshot = response.get_json()
             if snapshot["status"] not in {"queued", "running"}:
-                self.assertEqual(snapshot["status"], "succeeded", snapshot)
+                self.assertEqual(snapshot["status"], expected, snapshot)
                 return snapshot
             time.sleep(0.1)
         self.fail("Media job did not finish in time")
@@ -139,6 +140,14 @@ class MediaBackendTest(unittest.TestCase):
                     area = _countdown_box(width, height)
                     self.assertIsNone(ImageChops.difference(first.crop(area), second.crop(area)).getbbox())
 
+    def test_output_and_pdf_preflight(self):
+        for path, expected in [(self.shared, True), (self.root, True), (self.directory, False)]:
+            result = self.client.post("/health/output", headers=self.headers, json={"directory": str(path)})
+            self.assertEqual(result.status_code, 200 if expected else 503)
+            self.assertEqual(result.get_json(), {"ok": expected})
+        response = self.client.get("/v1/video/vocabulary-quiz/pdf/health", headers=self.headers)
+        self.assertEqual(response.get_json(), {"ok": True})
+
     def test_renders_pdf_and_real_video(self):
         source = self.shared / str(uuid4())
         source.mkdir()
@@ -178,6 +187,55 @@ class MediaBackendTest(unittest.TestCase):
                                    json={**payload, "output_directory": str(pdf_directory)})
         self.assertEqual(pdf.status_code, 200, pdf.get_json())
         self.assertTrue((pdf_directory / "quiz.pdf").read_bytes().startswith(b"%PDF-"))
+
+        async_directory = self.allocate()
+        inputs = async_directory / "inputs"
+        inputs.mkdir()
+        staged_image = inputs / "0-image.png"
+        shutil.copyfile(image, staged_image)
+        async_payload = {
+            **payload, "output_directory": str(async_directory),
+            "questions": [{**payload["questions"][0], "image_path": str(staged_image)}],
+        }
+        pdf_job = self.client.post("/v1/video/vocabulary-quiz/pdf-jobs", headers=self.headers, json=async_payload)
+        self.assertEqual(pdf_job.status_code, 202, pdf_job.get_json())
+        completed = self.poll(f"/v1/video/jobs/{pdf_job.get_json()['job_id']}")
+        self.assertEqual(completed["files"][0]["path"], "quiz.pdf")
+        self.assertTrue((async_directory / "quiz.pdf").read_bytes().startswith(b"%PDF-"))
+
+        broken = source / "broken.png"
+        broken.write_bytes(b"not a PNG")
+        broken_payload = {
+            **payload, "output_directory": str(self.allocate()),
+            "questions": [{**payload["questions"][0], "image_path": str(broken)}],
+        }
+        broken_job = self.client.post("/v1/video/vocabulary-quiz/pdf-jobs", headers=self.headers, json=broken_payload)
+        self.assertEqual(broken_job.status_code, 202)
+        failure = self.poll(f"/v1/video/jobs/{broken_job.get_json()['job_id']}", "failed")
+        self.assertEqual((failure["error_code"], failure["stage"]), ("invalid_asset", "render"))
+
+        entered = Event()
+        resume = Event()
+        cancel_directory = self.allocate()
+        def pause_render(params, check_cancelled):
+            entered.set()
+            self.assertTrue(resume.wait(10))
+            check_cancelled()
+            self.fail("Cancelled render should stop here")
+
+        with patch("media_backend.services.video.templates.vocabulary_quiz.create_vocabulary_quiz_pdf", side_effect=pause_render):
+            job = self.client.post("/v1/video/vocabulary-quiz/pdf-jobs", headers=self.headers,
+                                   json={**payload, "output_directory": str(cancel_directory)})
+            try:
+                self.assertEqual(job.status_code, 202)
+                self.assertTrue(entered.wait(10))
+                path = f"/v1/video/jobs/{job.get_json()['job_id']}"
+                cancelled = self.client.delete(path, headers=self.headers)
+                self.assertEqual(cancelled.get_json()["status"], "cancelling")
+            finally:
+                resume.set()
+            self.poll(path, "cancelled")
+            self.assertEqual(list(cancel_directory.iterdir()), [])
 
         video_directory = self.allocate()
         ffmpeg = shutil.which("ffmpeg") or ""

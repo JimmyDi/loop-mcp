@@ -5,6 +5,12 @@
 ### Added
 
 - Media MCP: optionally add a text watermark to vocabulary quiz videos and PDF cards through `style.watermark.text`.
+- Media MCP: check generation dependencies and output access, cancel active jobs, and submit asynchronous quiz PDFs without changing the synchronous PDF tool.
+- Media MCP: reuse async job submissions with an idempotency key and report structured job failures.
+
+### Fixed
+
+- Media backend: allow vocabulary quiz jobs to read staged HTTP uploads in the scratch output directory.
 
 ## [0.3.0] - 2026-12-05
 

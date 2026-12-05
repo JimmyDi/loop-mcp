@@ -93,6 +93,13 @@ The first operation that requires Python starts one child process on an automati
 - `generate_speech` generates MP3 independently from `text`, with optional `voice`, `rate`, `pitch`, and `volume`.
 - Submit image, speech and video jobs, then poll `get_media_job` while queued or running. `create_vocabulary_quiz_pdf` returns its files directly.
 
+- Call `check_media_ready` before submitting a workflow. By default it checks image, speech, video, PDF and the scratch output root. Pass `checks` to select a subset and `outputDirectory` to check a shared output directory. It submits no generation jobs. The speech check verifies the local Edge TTS installation only.
+- `submit_vocabulary_quiz_pdf` returns a `jobId` immediately. Poll it with `get_media_job` like a video job. `create_vocabulary_quiz_pdf` still returns the file synchronously.
+- `cancel_media_job` accepts `jobId`. Poll again if it returns `cancelling`. If it returns `not_cancellable`, the provider could not safely stop the job. Media does not globally interrupt a shared ComfyUI queue.
+- Failed jobs expose `error.code`, `error.stage` and `error.message` without raw provider output. Examples include `invalid_asset`, `output_unwritable`, `generation_failed` and `render_failed`.
+
+**Safe retries.** Async submissions accept an optional `idempotencyKey`. Use a unique key per operation and reuse it with identical inputs when retrying the submission. Keys are scoped to the job kind and stored in the Media scratch directory with job metadata. A recorded submission returns its existing job ID. When a response was lost before the backend job ID could be recorded, the same key returns `submission_unknown` and prevents another submission. If a job definitively failed and you want to run it again, use a new key. Accepted jobs and completed results are independent of the client connection, subject to backend lifetime and scratch expiration.
+
 **Quiz watermarks.** Pass the optional `style.watermark.text` field to `create_vocabulary_quiz_video`, `create_vocabulary_quiz_pdf`, or both. Use 1–64 characters of single-line text. The watermark appears in the lower-right corner throughout the video and on each question and answer card in the PDF. Omit `watermark` for unmarked output. External mode requires a backend that supports the watermark field.
 
 ```json

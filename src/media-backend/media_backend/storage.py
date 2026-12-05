@@ -1,4 +1,5 @@
 import os
+from tempfile import TemporaryFile
 from pathlib import Path
 from uuid import UUID
 
@@ -35,6 +36,13 @@ class MediaStorage:
             raise StorageError("Media paths must be within the configured media directory")
         return real
 
+    def check_output(self, value) -> None:
+        directory = self._checked_path(value)
+        if directory != self.root and not (self.shared and directory.is_relative_to(self.shared)):
+            raise StorageError("Use the scratch root or a shared output directory")
+        with TemporaryFile(dir=directory):
+            pass
+
     def validate_request(self, value, *, quiz: bool) -> None:
         if not isinstance(value, dict):
             raise StorageError("Request must be a JSON object")
@@ -47,7 +55,11 @@ class MediaStorage:
         allowed = output.parent == self.root or (
             self.shared is not None and output.parent.is_relative_to(self.shared)
         )
-        if not allowed or not output.is_dir() or not valid_id or any(output.iterdir()):
+        if not allowed or not output.is_dir() or not valid_id:
+            raise StorageError("The output directory must be preallocated under the media root")
+        staged = output / "inputs"
+        allowed_entries = {staged} if quiz and output.parent == self.root and staged.is_dir() and not staged.is_symlink() else set()
+        if set(output.iterdir()) - allowed_entries:
             raise StorageError("The output directory must be preallocated under the media root")
         if not quiz:
             return

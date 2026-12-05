@@ -31,15 +31,37 @@ const quizStyle = {
   watermark: { text: "Fixture 学习" },
 };
 
-const fixtureBackend = () => {
+const fixtureBackend = (submissions: Map<string, number>) => {
   const jobs = new Map<string, { path: string; resource: string; name: string; status: string }>();
   return createServer(async (req, res) => {
     try {
       assert.equal(req.headers.authorization, "Bearer fixture-backend");
+      if (req.url?.endsWith("/health")) {
+        return res.end(JSON.stringify({ ok: true }));
+      }
+      if (req.method === "DELETE") {
+        const job = jobs.get(req.url ?? "");
+        if (!job) return res.writeHead(409).end();
+        job.status = "cancelled";
+        return res.end(JSON.stringify({ job_id: job.resource, status: job.status }));
+      }
       if (req.method === "GET") {
         const job = jobs.get(req.url ?? "");
         if (!job) return res.writeHead(404).end();
         const id = job.resource;
+        if (job.status === "cancelled") {
+          return res.end(JSON.stringify({ job_id: id, status: "cancelled", files: [] }));
+        }
+        if (job.status === "failed") {
+          return res.end(
+            JSON.stringify({
+              job_id: id,
+              status: "failed",
+              error_code: "invalid_asset",
+              stage: "prepare",
+            }),
+          );
+        }
         if (job.status === "running") {
           job.status = "succeeded";
           return res.end(JSON.stringify({ job_id: id, status: "running", files: [] }));
@@ -52,6 +74,10 @@ const fixtureBackend = () => {
       let json = "";
       for await (const chunk of req) json += String(chunk);
       const body = JSON.parse(json);
+      if (req.url === "/health/output") {
+        const ok = typeof body.directory === "string";
+        return res.writeHead(ok ? 200 : 503).end(JSON.stringify({ ok }));
+      }
       const path = body.output_directory;
       if (req.url === "/v1/image/jobs") {
         assert.equal(body.style_preset, "cutout");
@@ -61,7 +87,10 @@ const fixtureBackend = () => {
         assert.equal(body.voice, "en-US-JennyNeural");
         assert.equal(body.rate, "-10%");
       }
-      if (req.url === "/v1/video/template-jobs" || req.url === "/v1/video/vocabulary-quiz/pdf") {
+      if (
+        req.url === "/v1/video/template-jobs" ||
+        req.url?.startsWith("/v1/video/vocabulary-quiz/pdf")
+      ) {
         assert.equal(body.template, "vocabulary_quiz");
         assert.deepEqual(
           body.style,
@@ -82,15 +111,20 @@ const fixtureBackend = () => {
         "/v1/image/jobs": ["/v1/image/jobs", "image.png"],
         "/v1/tts/jobs": ["/v1/tts/jobs", "speech.mp3"],
         "/v1/video/template-jobs": ["/v1/video/jobs", "video.mp4"],
+        "/v1/video/vocabulary-quiz/pdf-jobs": ["/v1/video/jobs", "quiz.pdf"],
       }[req.url ?? ""];
       assert.ok(resource);
+      if (typeof body.title === "string") {
+        submissions.set(body.title, (submissions.get(body.title) ?? 0) + 1);
+      }
       const id = String(jobs.size + 1);
       jobs.set([resource[0], id].join("/"), {
         path,
         resource: id,
         name: resource[1],
-        status: "running",
+        status: body.title === "Failed fixture" ? "failed" : "running",
       });
+      if (body.title === "Lost response fixture") return res.writeHead(503).end();
       return res.writeHead(202).end(JSON.stringify({ job_id: id, status: "queued" }));
     } catch (error) {
       return res.writeHead(500).end(String(error));
@@ -117,7 +151,8 @@ for (const mode of ["stdio", "http"] as const) {
     const directory = await mkdtemp(join(tmpdir(), "mcp-media-"));
     const shared = join(await realpath(directory), "session-artifacts");
     await mkdir(shared);
-    const backend = fixtureBackend();
+    const submissions = new Map<string, number>();
+    const backend = fixtureBackend(submissions);
     const client = new Client({ name: "media-test", version: "1" });
     let http: Server | undefined;
     try {
@@ -211,6 +246,74 @@ for (const mode of ["stdio", "http"] as const) {
       const pdf = fileResult.parse(await call("create_vocabulary_quiz_pdf", styledQuiz)).files[0];
       assert.equal(video.name, "video.mp4");
       assert.equal(pdf.name, "quiz.pdf");
+      const readiness = z.object({
+        ready: z.boolean(),
+        checks: z.array(z.object({ ok: z.boolean() })),
+      });
+      const check = readiness.parse(await call("check_media_ready", { outputDirectory: shared }));
+      assert.equal(check.ready, true);
+      assert.equal(check.checks.length, 5);
+      const badOutput = await call("check_media_ready", {
+        checks: ["output"],
+        outputDirectory: directory,
+      });
+      assert.deepEqual(badOutput, {
+        ready: false,
+        checks: [{ name: "output", ok: false, code: "output_unwritable" }],
+      });
+      const submission = { ...styledQuiz, idempotencyKey: "fixture-pdf" };
+      const asyncPdf = submitted.parse(await call("submit_vocabulary_quiz_pdf", submission));
+      const replay = z
+        .object({ jobId: z.uuidv4(), reused: z.literal(true) })
+        .parse(await call("submit_vocabulary_quiz_pdf", submission));
+      assert.equal(replay.jobId, asyncPdf.jobId);
+      const conflict = await client.callTool({
+        name: "submit_vocabulary_quiz_pdf",
+        arguments: { ...submission, title: "Changed title" },
+      });
+      assert.equal(conflict.isError, true);
+      assert.equal(
+        z.object({ error: z.object({ code: z.string() }) }).parse(conflict.structuredContent).error
+          .code,
+        "idempotency_conflict",
+      );
+      await call("get_media_job", { jobId: asyncPdf.jobId });
+      const asyncFile = fileResult.parse(await call("get_media_job", { jobId: asyncPdf.jobId }))
+        .files[0];
+      assert.equal(asyncFile.name, "quiz.pdf");
+      const cancellable = submitted.parse(await call("submit_vocabulary_quiz_pdf", styledQuiz));
+      assert.deepEqual(await call("cancel_media_job", { jobId: cancellable.jobId }), {
+        jobId: cancellable.jobId,
+        status: "cancelled",
+      });
+      const failure = submitted.parse(
+        await call("submit_vocabulary_quiz_pdf", { ...styledQuiz, title: "Failed fixture" }),
+      );
+      const failureStatus = z
+        .object({ error: z.object({ code: z.string(), stage: z.string() }) })
+        .parse(await call("get_media_job", { jobId: failure.jobId }));
+      assert.equal(failureStatus.error.code, "invalid_asset");
+      assert.equal(failureStatus.error.stage, "prepare");
+      const lost = {
+        ...styledQuiz,
+        idempotencyKey: "ambiguous-pdf",
+        title: "Lost response fixture",
+      };
+      const firstLost = await call("submit_vocabulary_quiz_pdf", lost);
+      assert.equal(z.object({ status: z.string() }).parse(firstLost).status, "submission_unknown");
+      assert.deepEqual(await call("submit_vocabulary_quiz_pdf", lost), firstLost);
+      assert.equal(submissions.get(lost.title), 1);
+      const concurrent = {
+        ...styledQuiz,
+        idempotencyKey: "concurrent-pdf",
+        title: "Concurrent fixture",
+      };
+      const oneId = z.object({ jobId: z.uuidv4() });
+      const responses = await Promise.all(
+        [0, 1].map(() => call("submit_vocabulary_quiz_pdf", concurrent)),
+      );
+      assert.equal(oneId.parse(responses[0]).jobId, oneId.parse(responses[1]).jobId);
+      assert.equal(submissions.get(concurrent.title), 1);
       const sharedImage = await complete("generate_image", {
         prompt: "A glass of milk",
         stylePreset: "cutout",
