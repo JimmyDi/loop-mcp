@@ -93,7 +93,7 @@ The first operation that requires Python starts one child process on an automati
 - `generate_speech` generates MP3 independently from `text`, with optional `voice`, `rate`, `pitch`, and `volume`.
 - Submit image, speech and video jobs, then poll `get_media_job` while queued or running. `create_vocabulary_quiz_pdf` returns its files directly.
 
-- Call `check_media_ready` before submitting a workflow. By default it checks image, speech, video, PDF and the scratch output root. Pass `checks` to select a subset and `outputDirectory` to check a shared output directory. It submits no generation jobs. The speech check verifies the local Edge TTS installation only.
+- Call `check_media_ready` before submitting a workflow. By default it checks image, speech, video, PDF and the scratch output root. Pass `checks` to select a subset and `outputDirectory` to check a shared output directory. It submits no generation jobs. The image check verifies that the selected workflow and every configured model are available. An `image_models_missing` result lists the affected environment settings in `missingModels`. The speech check verifies the local Edge TTS installation only.
 - `submit_vocabulary_quiz_pdf` returns a `jobId` immediately. Poll it with `get_media_job` like a video job. `create_vocabulary_quiz_pdf` still returns the file synchronously.
 - `cancel_media_job` accepts `jobId`. Poll again if it returns `cancelling`. If it returns `not_cancellable`, the provider could not safely stop the job. Media does not globally interrupt a shared ComfyUI queue.
 - Failed jobs expose `error.code`, `error.stage` and `error.message` without raw provider output. Examples include `invalid_asset`, `output_unwritable`, `generation_failed` and `render_failed`.
