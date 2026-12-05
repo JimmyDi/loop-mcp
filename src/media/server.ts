@@ -82,7 +82,10 @@ export const createMediaServer = (
     width: input.width,
     height: input.height,
     fps: input.fps,
-    style: { background_color: input.style?.backgroundColor },
+    style: {
+      background_color: input.style?.backgroundColor,
+      watermark: input.style?.watermark,
+    },
     timing: {
       speech_tail_seconds: input.timing?.speechTailSeconds,
       minimum_question_seconds: input.timing?.minimumQuestionSeconds,

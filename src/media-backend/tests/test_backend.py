@@ -9,10 +9,11 @@ from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 from media_backend import create_app
 from media_backend.services.image.service import image_service
+from media_backend.services.video.templates.vocabulary_quiz import _countdown_box, _frame
 
 
 class MediaBackendTest(unittest.TestCase):
@@ -107,6 +108,37 @@ class MediaBackendTest(unittest.TestCase):
         self.assertEqual(result["sentence_timings"][0]["durationSeconds"], 0.5)
         self.assertEqual((output / "speech.mp3").read_bytes(), b"synthetic audio")
 
+    def test_watermark_stays_clear_of_countdown(self):
+        image = self.directory / "image.png"
+        Image.new("RGB", (144, 144), "orange").save(image)
+        question = {
+            "sentence_with_blank": "It is ____.",
+            "answer": "sour",
+            "sentence_with_answer": "It is sour.",
+            "supporting_translation": "这是酸的。",
+            "supporting_translation_answer": "酸的",
+            "phonetic": "/saʊər/",
+            "image_path": str(image),
+            "image_presentation": "photo",
+        }
+        plain = self.directory / "plain.png"
+        marked = self.directory / "marked.png"
+        for width, height in [(540, 960), (1080, 1920), (1440, 960)]:
+            params = {"width": width, "height": height, "style": {"background_color": "d9f1f7"}}
+            with self.subTest(width=width, height=height):
+                _frame(plain, params, question, "question", countdown=3)
+                params["style"]["watermark"] = {"text": "学" * 64}
+                _frame(marked, params, question, "question", countdown=3)
+                with Image.open(plain) as first, Image.open(marked) as second:
+                    changed = ImageChops.difference(first, second).getbbox()
+                    self.assertIsNotNone(changed)
+                    self.assertGreater(changed[2], width * .9)
+                    self.assertGreater(changed[1], height * .9)
+                    self.assertLess(changed[2], width)
+                    self.assertLess(changed[3], height)
+                    area = _countdown_box(width, height)
+                    self.assertIsNone(ImageChops.difference(first.crop(area), second.crop(area)).getbbox())
+
     def test_renders_pdf_and_real_video(self):
         source = self.shared / str(uuid4())
         source.mkdir()
@@ -131,6 +163,16 @@ class MediaBackendTest(unittest.TestCase):
         }
         pdf_directory = self.shared / str(uuid4())
         pdf_directory.mkdir()
+        for watermark in [None, {}, {"text": "  "}, {"text": "two\nlines"}, {"text": "x" * 65}]:
+            with self.subTest(watermark=watermark):
+                rejected = self.client.post(
+                    "/v1/video/vocabulary-quiz/pdf", headers=self.headers,
+                    json={**payload, "output_directory": str(pdf_directory),
+                          "style": {"watermark": watermark}},
+                )
+                self.assertEqual(rejected.status_code, 400)
+                self.assertIn("style.watermark", rejected.get_json()["error"]["message"])
+        payload["style"] = {"watermark": {"text": "Fixture 学习"}}
         with patch.dict(os.environ, {"FFMPEG_PATH": "unused-by-pdf"}):
             pdf = self.client.post("/v1/video/vocabulary-quiz/pdf", headers=self.headers,
                                    json={**payload, "output_directory": str(pdf_directory)})

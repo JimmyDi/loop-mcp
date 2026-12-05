@@ -26,6 +26,11 @@ const listen = async (server: Server) => {
   return url;
 };
 
+const quizStyle = {
+  backgroundColor: "#D9F1F7",
+  watermark: { text: "Fixture 学习" },
+};
+
 const fixtureBackend = () => {
   const jobs = new Map<string, { path: string; resource: string; name: string; status: string }>();
   return createServer(async (req, res) => {
@@ -58,6 +63,12 @@ const fixtureBackend = () => {
       }
       if (req.url === "/v1/video/template-jobs" || req.url === "/v1/video/vocabulary-quiz/pdf") {
         assert.equal(body.template, "vocabulary_quiz");
+        assert.deepEqual(
+          body.style,
+          body.width === 720
+            ? { background_color: quizStyle.backgroundColor, watermark: quizStyle.watermark }
+            : {},
+        );
         assert.equal(body.questions[0].sentence_with_blank, "It is ____.");
         assert.match(await readFile(body.questions[0].image_path, "utf8"), /image\.png$/);
         assert.match(await readFile(body.questions[0].question_audio_path, "utf8"), /speech\.mp3$/);
@@ -184,8 +195,20 @@ for (const mode of ["stdio", "http"] as const) {
           },
         ],
       };
-      const video = await complete("create_vocabulary_quiz_video", quiz);
-      const pdf = fileResult.parse(await call("create_vocabulary_quiz_pdf", quiz)).files[0];
+      for (const text of ["", "  ", "Line\nbreak", "Trailing newline\n", "x".repeat(65)]) {
+        const result = await client.callTool({
+          name: "create_vocabulary_quiz_pdf",
+          arguments: { ...quiz, style: { watermark: { text } } },
+        });
+        assert.equal(result.isError, true);
+      }
+      const styledQuiz = {
+        ...quiz,
+        width: 720,
+        style: { ...quizStyle, watermark: { text: "  Fixture 学习  " } },
+      };
+      const video = await complete("create_vocabulary_quiz_video", styledQuiz);
+      const pdf = fileResult.parse(await call("create_vocabulary_quiz_pdf", styledQuiz)).files[0];
       assert.equal(video.name, "video.mp4");
       assert.equal(pdf.name, "quiz.pdf");
       const sharedImage = await complete("generate_image", {

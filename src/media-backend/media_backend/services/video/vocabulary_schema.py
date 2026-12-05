@@ -88,6 +88,21 @@ def parse_vocabulary_quiz_request(value) -> dict:
     background = style.get("background_color", "D9F1F7")
     if not isinstance(background, str) or not re.fullmatch(r"#?[0-9A-Fa-f]{6}", background):
         raise ValidationError("style.background_color must be a six-digit hex color")
+    normalized_style = {"background_color": background.removeprefix("#").lower()}
+    if "watermark" in style:
+        watermark = style["watermark"]
+        if not isinstance(watermark, dict) or set(watermark) != {"text"}:
+            raise ValidationError("style.watermark must be an object containing only text")
+        text = watermark["text"]
+        if (
+            not isinstance(text, str)
+            or not text.strip()
+            or len(text) > 64
+            or re.search(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff\u2028\u2029]", text)
+        ):
+            raise ValidationError("style.watermark.text must be single-line text of 1-64 characters")
+        normalized_style["watermark"] = {"text": text.strip()}
+
     return {
         "template": "vocabulary_quiz",
         "title": title.strip(),
@@ -102,5 +117,5 @@ def parse_vocabulary_quiz_request(value) -> dict:
             "countdown_step_seconds": 1.0,
             "minimum_answer_seconds": number(timing.get("minimum_answer_seconds", 2), "timing.minimum_answer_seconds", .5, 30),
         },
-        "style": {"background_color": background.removeprefix("#").lower()},
+        "style": normalized_style,
     }
