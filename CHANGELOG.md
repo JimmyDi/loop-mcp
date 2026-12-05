@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- Media MCP: rename the scratch directory to `loop-mcp-media/`. To retain existing job IDs, move the previous scratch directory’s job folders into the new directory before restarting. See [Media setup](README.md#media).
+
+### Added
+
+- Media MCP: bundle the Python backend and workflow definitions in the npm package. Managed mode discovers the bundled backend automatically.
+- Media MCP: generate files directly in a caller-supplied shared artifact directory and reuse shared paths as quiz inputs. Remote clients can upload quiz inputs, release downloaded scratch files, and rely on expiration of unclaimed scratch results.
+
 ## [0.2.0] - 2026-12-04
 
 ### Breaking Changes

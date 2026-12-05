@@ -36,8 +36,6 @@ def parse_image_request(value) -> dict:
     if not isinstance(output_directory, str) or not Path(output_directory).is_absolute():
         raise ValidationError("output_directory must be an absolute path")
     output_path = Path(output_directory).resolve()
-    if ".sedona" not in output_path.parts or "artifacts" not in output_path.parts:
-        raise ValidationError("output_directory must be inside a .sedona/artifacts directory")
     if not isinstance(value.get("transparent_background", False), bool):
         raise ValidationError("transparent_background must be a boolean")
     style_preset = value.get("style_preset")

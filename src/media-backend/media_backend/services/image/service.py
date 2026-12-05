@@ -176,7 +176,7 @@ class ComfyUiClient:
         workflow["5"]["inputs"].update(width=params["width"], height=params["height"])
         workflow["6"]["inputs"]["text"] = params["positive_prompt"]
         workflow["7"]["inputs"]["text"] = params["negative_prompt"]
-        workflow["9"]["inputs"]["filename_prefix"] = f"media-mcp/{uuid4().hex}"
+        workflow["9"]["inputs"]["filename_prefix"] = f"loop-mcp-media/{uuid4().hex}"
 
     def _apply_flux_workflow(self, workflow: dict, params: dict) -> None:
         flux = self._flux_components()
@@ -216,7 +216,7 @@ class ComfyUiClient:
             t5xxl=params["negative_prompt"],
             guidance=1.0,
         )
-        workflow["9"]["inputs"]["filename_prefix"] = f"media-mcp/{uuid4().hex}"
+        workflow["9"]["inputs"]["filename_prefix"] = f"loop-mcp-media/{uuid4().hex}"
 
     def submit(self, params: dict) -> dict:
         workflow_path = self._workflow_path()

@@ -13,7 +13,33 @@
     "loop-mcp-media": "dist/media/cli.js"
   },
   "files": [
-    "dist/"
+    "dist/",
+    "src/media-backend/requirements.txt",
+    "src/media-backend/media_backend/__init__.py",
+    "src/media-backend/media_backend/__main__.py",
+    "src/media-backend/media_backend/services/__init__.py",
+    "src/media-backend/media_backend/services/image/__init__.py",
+    "src/media-backend/media_backend/services/image/config.py",
+    "src/media-backend/media_backend/services/image/routes.py",
+    "src/media-backend/media_backend/services/image/schemas.py",
+    "src/media-backend/media_backend/services/image/service.py",
+    "src/media-backend/media_backend/services/tts/__init__.py",
+    "src/media-backend/media_backend/services/tts/routes.py",
+    "src/media-backend/media_backend/services/tts/schemas.py",
+    "src/media-backend/media_backend/services/tts/service.py",
+    "src/media-backend/media_backend/services/video/__init__.py",
+    "src/media-backend/media_backend/services/video/ffmpeg_utils.py",
+    "src/media-backend/media_backend/services/video/routes.py",
+    "src/media-backend/media_backend/services/video/service.py",
+    "src/media-backend/media_backend/services/video/templates/__init__.py",
+    "src/media-backend/media_backend/services/video/templates/text_layout.py",
+    "src/media-backend/media_backend/services/video/templates/vocabulary_quiz.py",
+    "src/media-backend/media_backend/services/video/validation.py",
+    "src/media-backend/media_backend/services/video/vocabulary_schema.py",
+    "src/media-backend/media_backend/storage.py",
+    "src/media-backend/media_backend/workflows/flux-schnell-text-to-image.json",
+    "src/media-backend/media_backend/workflows/sd15-text-to-image.json",
+    "src/media-backend/README.md"
   ],
   "engines": {
     "node": ">=24"

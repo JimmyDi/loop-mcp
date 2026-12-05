@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { create } from "tar";
-import { verifyPackageContents } from "./package-contents.js";
+import { backendFiles, verifyPackageContents } from "./package-contents.js";
 
 const distribution = [
+  ...backendFiles,
   "package.json",
   "README.md",
   "LICENSE",
@@ -23,6 +24,7 @@ const distribution = [
   "dist/media/files.js",
   "dist/media/schemas.js",
   "dist/media/server.js",
+  "dist/media/shared-paths.js",
   "dist/media/types.js",
   "dist/shared/cli.js",
   "dist/shared/http.js",
@@ -56,6 +58,8 @@ test("accepts the compiled distribution and a corresponding declaration", async 
 test("rejects unexpected, duplicate and missing entries", async (t) => {
   const { pack, write } = await fixture(t);
   for (const extra of [
+    "src/media-backend/.venv/bin/python",
+    "src/media-backend/media_backend/__pycache__/cache.pyc",
     "dist/.env.local",
     "dist/deepseek/cli.test.js",
     "dist/media/fixture.js",

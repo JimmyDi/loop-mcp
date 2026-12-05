@@ -20,12 +20,15 @@ class MediaBackendTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.directory = Path(temp.name).resolve()
+        self.shared = self.directory / "session-artifacts"
+        self.shared.mkdir()
         with patch.dict(os.environ, {
             "LOOP_MCP_MEDIA_DIRECTORY": str(self.directory),
             "LOCAL_SERVICE_TOKEN": "test-backend-token",
+            "LOOP_MCP_MEDIA_ARTIFACT_ROOT": str(self.shared),
         }):
             self.client = create_app().test_client()
-        self.root = self.directory / ".sedona" / "artifacts" / "media-mcp"
+        self.root = self.directory / "loop-mcp-media"
         self.headers = {"Authorization": "Bearer test-backend-token"}
 
     def allocate(self):
@@ -67,6 +70,7 @@ class MediaBackendTest(unittest.TestCase):
         def comfy_request(path, payload=None):
             if path == "/prompt":
                 self.assertEqual(payload["prompt"]["6"]["inputs"]["text"], "An orange")
+                self.assertRegex(payload["prompt"]["9"]["inputs"]["filename_prefix"], r"^loop-mcp-media/[0-9a-f]{32}$")
                 return {"prompt_id": prompt_id}
             self.assertEqual(path, f"/history/{prompt_id}")
             return {prompt_id: {"outputs": {"9": {"images": [{"filename": "test.png"}]}}}}
@@ -104,7 +108,8 @@ class MediaBackendTest(unittest.TestCase):
         self.assertEqual((output / "speech.mp3").read_bytes(), b"synthetic audio")
 
     def test_renders_pdf_and_real_video(self):
-        source = self.allocate()
+        source = self.shared / str(uuid4())
+        source.mkdir()
         image = source / "image.png"
         card = Image.new("RGB", (144, 144), "white")
         ImageDraw.Draw(card).ellipse((22, 22, 122, 122), fill="orange")
@@ -124,7 +129,8 @@ class MediaBackendTest(unittest.TestCase):
                 "question_audio_path": str(audio), "answer_audio_path": str(audio),
             }],
         }
-        pdf_directory = self.allocate()
+        pdf_directory = self.shared / str(uuid4())
+        pdf_directory.mkdir()
         with patch.dict(os.environ, {"FFMPEG_PATH": "unused-by-pdf"}):
             pdf = self.client.post("/v1/video/vocabulary-quiz/pdf", headers=self.headers,
                                    json={**payload, "output_directory": str(pdf_directory)})

@@ -17,7 +17,11 @@ export type JobKind = z.infer<typeof jobKind>;
 
 export const backendFile = z.object({ path: fileName });
 export const backendJobId = z.string().regex(/^[A-Za-z0-9_-]{1,100}$(?![\s\S])/);
-export const jobRecord = z.object({ kind: jobKind, backendId: backendJobId });
+export const jobRecord = z.object({
+  kind: jobKind,
+  backendId: backendJobId,
+  outputDirectory: z.string().optional(),
+});
 export type JobRecord = z.infer<typeof jobRecord>;
 
 export const jobStatus = z.object({

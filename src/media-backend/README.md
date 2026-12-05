@@ -17,7 +17,7 @@ python -m media_backend
 
 On Windows, activate the environment using `.venv\Scripts\Activate.ps1` and set environment variables with PowerShell's `$env:` syntax.
 
-The backend defaults to `http://127.0.0.1:8001`. Set `LOOP_MCP_MEDIA_URL` to that origin when starting Media MCP. Set the same absolute `LOOP_MCP_MEDIA_DIRECTORY` for both processes. For remote backend access, use a shared mount at the same path. The Python service only accepts output directories prepared inside the Media storage area and quiz inputs in that area.
+The backend defaults to `http://127.0.0.1:8001`. Set `LOOP_MCP_MEDIA_URL` to that origin when starting Media MCP. Set the same absolute `LOOP_MCP_MEDIA_DIRECTORY` for both processes. For remote backend access, use a shared mount at the same path. The Python service accepts prepared Media job directories and quiz inputs within the scratch root or the optional shared root set by `LOOP_MCP_MEDIA_ARTIFACT_ROOT`. Use the same absolute shared root in both processes.
 
 `LOCAL_SERVICE_HOST` and `LOCAL_SERVICE_PORT` override the listen address. Non-loopback binding requires `LOCAL_SERVICE_TOKEN`; provide the same value as `LOOP_MCP_MEDIA_TOKEN` to Media MCP. Use a single Python worker because job state lives in memory. Put remote deployments behind an authenticated TLS endpoint.
 

@@ -25,12 +25,21 @@ startServer("loop-mcp-media", async (httpToken) => {
   if (token && token === httpToken) {
     throw new Error("Set different tokens for the media backend and the MCP HTTP client.");
   }
-  const manager = endpoint ? undefined : createBackendManager(() => startBackendProcess(directory));
-  const backend = endpoint ? createMediaClient(endpoint, token) : manager?.client;
-  if (!backend) throw new Error("Could not configure the media backend.");
-  const files = await createMediaFiles(directory);
+  const external = endpoint ? createMediaClient(endpoint, token) : undefined;
+  const manager = createBackendManager(async () =>
+    external
+      ? { client: external, alive: () => true, stop: async () => {} }
+      : startBackendProcess(directory),
+  );
+  const files = await createMediaFiles(directory, process.env.LOOP_MCP_MEDIA_ARTIFACT_ROOT?.trim());
+  const expire = () =>
+    files.expire(24 * 60 * 60_000).catch(() => {
+      console.error("Could not finish Media scratch cleanup.");
+    });
+  void expire();
+  setInterval(() => void expire(), 60_000).unref();
   return {
-    makeServer: (local) => createMediaServer(backend, files, local, manager?.track),
+    makeServer: (local) => createMediaServer(manager.client, files, local, manager.track),
     download: files.download,
   };
 }).catch((error) => {
