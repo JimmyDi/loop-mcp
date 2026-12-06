@@ -11,7 +11,7 @@ export const idempotencyKey = z
 export const outputDirectory = sharedPath
   .optional()
   .describe(
-    "Existing directory inside the configured shared artifact root. Results are written in a new job subdirectory.",
+    "Omit to use Media scratch storage. Pass only an existing writable directory inside the configured shared artifact root (LOOP_MCP_MEDIA_ARTIFACT_ROOT). The host working directory is not automatically a shared output directory. Results are written in a new job subdirectory.",
   );
 const dimension = (min: number, max: number, multiple: number) =>
   z.number().int().min(min).max(max).multipleOf(multiple).optional();

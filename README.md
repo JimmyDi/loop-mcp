@@ -111,6 +111,8 @@ The first operation that requires Python starts one child process on an automati
 }
 ```
 
+**Default output.** Omit the optional outputDirectory parameter to write to Media scratch storage. Pass a directory only when shared output is configured and the directory passes the output readiness check.
+
 **Shared filesystem.** Set `LOOP_MCP_MEDIA_ARTIFACT_ROOT` to the allowed root and pass an existing session directory as `outputDirectory`. Each operation writes directly into a new job subdirectory below that directory. Subsequent quiz calls can use `imagePath`, `questionAudioPath` and `answerAudioPath`. The assigned directory and files must be accessible at the same path to MCP and Python. Shared outputs remain under the caller’s ownership. Clients that support in-place artifact registration can register the returned paths directly.
 
 **HTTP without a shared filesystem.** Supply each quiz input using its Media FileId, or upload PNG/MP3 using `imageBase64`, `questionAudioBase64` and `answerAudioBase64`. Supply exactly one FileId, Path or Base64 field per asset. Each Base64 field is limited to 4 MiB of encoded data and the entire HTTP request is limited to 12 MiB. Staged uploads are cleared when the job reaches a terminal state. Download outputs using `downloadPath` and call `release_media_file` with the `fileId` after saving the file. The same release tool works for STDIO scratch output. Completed scratch outputs expire after 24 hours. Job status remains queryable and removed results report `available: false`.

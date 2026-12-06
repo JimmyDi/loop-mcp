@@ -236,6 +236,15 @@ for (const mode of ["stdio", "http"] as const) {
           }),
         );
       }
+      const catalog = await client.listTools();
+      for (const name of ["generate_image", "generate_speech"]) {
+        const tool = catalog.tools.find((tool) => tool.name === name);
+        assert.ok(tool);
+        assert.match(
+          JSON.stringify(tool.inputSchema.properties?.outputDirectory),
+          /Omit to use Media scratch storage/,
+        );
+      }
       const call = async (name: string, args: Record<string, unknown>) => {
         const result = await client.callTool({ name, arguments: args });
         assert.notEqual(result.isError, true, JSON.stringify(result.content));
