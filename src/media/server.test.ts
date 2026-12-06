@@ -282,7 +282,7 @@ for (const mode of ["stdio", "http"] as const) {
       });
       imageHealth.ready = true;
       const image = await complete("generate_image", imageArgs);
-      const waitedImage = await call("generate_image", { ...imageArgs, waitMs: 10_000 });
+      const waitedImage = await call("generate_image", { ...imageArgs, waitMs: 600_000 });
       assert.equal(jobState.parse(waitedImage).status, "succeeded");
       assert.deepEqual(fileResult.parse(waitedImage).files, [image]);
       const slowArgs = { ...imageArgs, prompt: "Slow fixture", idempotencyKey: "slow-fixture" };
@@ -292,7 +292,7 @@ for (const mode of ["stdio", "http"] as const) {
         waiting.parse(await call("wait_media_job", { jobId: slow.jobId, waitMs: 300 })).jobId,
         slow.jobId,
       );
-      const resumed = await call("wait_media_job", { jobId: slow.jobId });
+      const resumed = await call("wait_media_job", { jobId: slow.jobId, waitMs: 600_000 });
       assert.equal(jobState.parse(resumed).status, "succeeded");
       assert.equal(fileResult.parse(resumed).files[0].fileId, [slow.jobId, "image.png"].join("/"));
       const legacy = await call("generate_image", {

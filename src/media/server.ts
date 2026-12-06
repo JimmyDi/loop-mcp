@@ -15,7 +15,14 @@ const metadata: { version: string } = JSON.parse(
   readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
 );
 
-const waitMs = z.number().int().min(1).max(50_000).optional();
+const maxWaitMs = 30 * 60_000;
+const waitMs = z
+  .number()
+  .int()
+  .min(1)
+  .max(maxWaitMs)
+  .optional()
+  .describe("Wait budget in milliseconds, up to 30 minutes. Set the caller timeout higher.");
 
 const runTool = async (
   execute: () => Promise<Record<string, unknown>>,
@@ -361,11 +368,13 @@ export const createMediaServer = (
         "Wait for an existing Media job to finish, returning its files or terminal error. If the wait expires, returns its active state and same jobId; wait again without submitting a new job.",
       inputSchema: {
         jobId,
-        waitMs: waitMs.describe("Maximum wait in milliseconds. Defaults to 50000."),
+        waitMs: waitMs.describe(
+          "Maximum wait in milliseconds. Defaults to 600000. Set the caller timeout higher.",
+        ),
       },
     },
     ({ jobId: id, waitMs: duration }, { signal }) =>
-      runTool(() => waitForJob(id, duration ?? 50_000, signal)),
+      runTool(() => waitForJob(id, duration ?? 600_000, signal)),
   );
   server.registerTool(
     "release_media_file",
