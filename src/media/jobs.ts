@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import type { createBackendManager } from "./backend-manager.ts";
 import type { createMediaClient } from "./client.ts";
 import type { createMediaFiles } from "./files.ts";
@@ -44,7 +45,7 @@ export const createMediaJobs = (
         return {
           jobId: id,
           kind,
-          status: "submission_unknown",
+          status: "submission_unknown" as const,
           message:
             "The submission is still being recorded or its outcome is unknown. Recheck with the same key. This key will not submit another job.",
         };
@@ -103,5 +104,35 @@ export const createMediaJobs = (
     }
     return { jobId: output.id, kind, status: job.status };
   };
-  return { finish, status, submit };
+  const wait = async (id: string, record: JobRecord, waitMs: number, signal: AbortSignal) => {
+    const stored = await files.readJobStatus(id);
+    if (stored) return stored;
+    let latest: JobStatus = { job_id: record.backendId, status: "queued", files: [] };
+    const timeout = AbortSignal.timeout(waitMs);
+    const waiting = AbortSignal.any([timeout, signal]);
+    try {
+      await backend.watch(record.kind, record.backendId, waiting, (snapshot) => {
+        latest = snapshot;
+      });
+    } catch {
+      // Older external backends and interrupted streams fall back to timed status reads.
+      try {
+        while (!waiting.aborted) {
+          latest = await status(id, record, waiting);
+          if (isTerminalJob(latest.status)) return latest;
+          await delay(2000, undefined, { signal: waiting });
+        }
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!timeout.aborted) throw error;
+      }
+    }
+    signal.throwIfAborted();
+    if (isTerminalJob(latest.status)) {
+      await finish(id, latest);
+      return latest;
+    }
+    return (await files.readJobStatus(id)) ?? latest;
+  };
+  return { finish, status, submit, wait };
 };

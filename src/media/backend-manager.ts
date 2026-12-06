@@ -112,6 +112,8 @@ export const createBackendManager = (
     submit: (kind, data, signal) =>
       use(signal, (current) => current.submit(kind, data, AbortSignal.timeout(45_000))),
     status: (kind, id, signal) => use(signal, (current) => current.status(kind, id, signal)),
+    watch: (kind, id, signal, update) =>
+      use(signal, (current) => current.watch(kind, id, signal, update)),
     cancel: (kind, id, signal) => use(signal, (current) => current.cancel(kind, id, signal)),
     check: (kind, directory, signal) =>
       use(signal, (current) => current.check(kind, directory, signal)),

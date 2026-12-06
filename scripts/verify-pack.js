@@ -71,6 +71,7 @@ try {
       "get_media_job",
       "release_media_file",
       "submit_vocabulary_quiz_pdf",
+      "wait_media_job",
     ]);
   } finally {
     await media.close();

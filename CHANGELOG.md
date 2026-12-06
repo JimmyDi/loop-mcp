@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-06
+
+### Added
+
+- Media MCP: allow up to 30 minutes per wait for image, speech, video and PDF jobs. Waiting on an existing job defaults to 10 minutes.
+
 ## [0.4.1] - 2026-12-05
 
 ### Fixed

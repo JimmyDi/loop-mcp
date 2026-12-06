@@ -8,11 +8,21 @@ import type { createMediaFiles } from "./files.ts";
 import { createMediaJobs } from "./jobs.ts";
 import type { QuizInput } from "./schemas.ts";
 import { idempotencyKey, imageInput, outputDirectory, quizInput, speechInput } from "./schemas.ts";
+import type { JobRecord, JobStatus } from "./types.ts";
 import { fileId, isTerminalJob, jobId, MediaError } from "./types.ts";
 
 const metadata: { version: string } = JSON.parse(
   readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
 );
+
+const maxWaitMs = 30 * 60_000;
+const waitMs = z
+  .number()
+  .int()
+  .min(1)
+  .max(maxWaitMs)
+  .optional()
+  .describe("Wait budget in milliseconds, up to 30 minutes. Set the caller timeout higher.");
 
 const runTool = async (
   execute: () => Promise<Record<string, unknown>>,
@@ -44,7 +54,59 @@ export const createMediaServer = (
   track?: ReturnType<typeof createBackendManager>["track"],
 ) => {
   const server = new McpServer({ name: "loop-mcp-media", version: metadata.version });
-  const { finish, status, submit } = createMediaJobs(backend, files, track);
+  const { finish, status, submit, wait } = createMediaJobs(backend, files, track);
+  const describeJob = async (id: string, { kind, outputDirectory }: JobRecord, job: JobStatus) => {
+    if (job.status === "succeeded" && !job.files.length) {
+      throw new MediaError("Media backend reported success without any files.");
+    }
+    return {
+      jobId: id,
+      kind,
+      status: job.status,
+      ...(job.status === "failed"
+        ? {
+            error: {
+              code: job.error_code ?? "job_failed",
+              stage: job.stage ?? "unknown",
+              message: {
+                invalid_asset: "A quiz asset could not be decoded.",
+                output_unwritable: "The media output could not be written.",
+                render_failed: "The quiz renderer failed.",
+                generation_failed: "The media provider could not produce the asset.",
+                job_failed: "The media backend reported a failed job.",
+              }[job.error_code ?? "job_failed"],
+            },
+          }
+        : {}),
+      ...(job.cancellation_requested ? { cancellationRequested: true } : {}),
+      ...(job.duration_seconds !== undefined ? { durationSeconds: job.duration_seconds } : {}),
+      ...(job.out_time_seconds !== undefined ? { renderedSeconds: job.out_time_seconds } : {}),
+      ...(job.sentence_timings !== undefined ? { sentenceTimings: job.sentence_timings } : {}),
+      files:
+        job.status === "succeeded"
+          ? await Promise.all(
+              job.files.map(({ path }) => files.describeFile(id, path, local, outputDirectory)),
+            )
+          : [],
+    };
+  };
+  const waitForJob = async (id: string, duration: number, signal: AbortSignal) => {
+    const record = await files.readJob(id);
+    if (!record) return { jobId: id, status: "not_found" };
+    return describeJob(id, record, await wait(id, record, duration, signal));
+  };
+  const submitAndWait = async (
+    duration: number | undefined,
+    ...args: Parameters<typeof submit>
+  ) => {
+    // Include cold startup and submission in the requested wait budget.
+    const started = performance.now();
+    const result = await submit(...args);
+    if (duration === undefined || result.status === "submission_unknown") return result;
+    const remaining = Math.floor(duration - (performance.now() - started));
+    if (remaining <= 0 && !isTerminalJob(result.status)) return result;
+    return waitForJob(result.jobId, Math.max(1, remaining), args[3]);
+  };
   const resolveQuestions = async <T>(questions: Promise<T>[]) => {
     const results = await Promise.allSettled(questions);
     return results.map((result) => {
@@ -170,8 +232,8 @@ export const createMediaServer = (
     "generate_image",
     {
       description:
-        "Generate a standalone PNG from a prompt with optional dimensions, negative prompt, style and transparency. Poll get_media_job for the output.",
-      inputSchema: { ...imageInput, idempotencyKey },
+        "Generate a standalone PNG from a prompt with optional dimensions, negative prompt, style and transparency. Pass waitMs to wait for the PNG; use wait_media_job if still running.",
+      inputSchema: { ...imageInput, idempotencyKey, waitMs },
     },
     (
       {
@@ -180,6 +242,7 @@ export const createMediaServer = (
         stylePreset,
         transparentBackground,
         idempotencyKey: key,
+        waitMs: duration,
         ...input
       },
       { signal },
@@ -191,22 +254,29 @@ export const createMediaServer = (
           style_preset: stylePreset,
           transparent_background: transparentBackground,
         };
-        return submit("image", { body, outputDirectory }, key, signal, async () => ({
-          body,
-          output: await files.allocate(outputDirectory),
-        }));
+        return submitAndWait(
+          duration,
+          "image",
+          { body, outputDirectory },
+          key,
+          signal,
+          async () => ({
+            body,
+            output: await files.allocate(outputDirectory),
+          }),
+        );
       }),
   );
   server.registerTool(
     "generate_speech",
     {
       description:
-        "Generate a standalone MP3 from text using Edge TTS with optional voice, rate, pitch and volume. Poll get_media_job for the MP3.",
-      inputSchema: { ...speechInput, idempotencyKey },
+        "Generate a standalone MP3 from text using Edge TTS with optional voice, rate, pitch and volume. Pass waitMs to wait for the MP3; use wait_media_job if still running.",
+      inputSchema: { ...speechInput, idempotencyKey, waitMs },
     },
-    ({ outputDirectory, idempotencyKey: key, ...body }, { signal }) =>
+    ({ outputDirectory, idempotencyKey: key, waitMs: duration, ...body }, { signal }) =>
       runTool(() =>
-        submit("speech", { body, outputDirectory }, key, signal, async () => ({
+        submitAndWait(duration, "speech", { body, outputDirectory }, key, signal, async () => ({
           body,
           output: await files.allocate(outputDirectory),
         })),
@@ -216,11 +286,11 @@ export const createMediaServer = (
     "create_vocabulary_quiz_video",
     {
       description:
-        "Submit a vocabulary quiz video using shared paths, Media file IDs, or HTTP Base64 uploads. Poll get_media_job for the MP4.",
-      inputSchema: { ...quizInput, idempotencyKey },
+        "Submit a vocabulary quiz video using shared paths, Media file IDs, or HTTP Base64 uploads. Pass waitMs to wait for the MP4; use wait_media_job if still running.",
+      inputSchema: { ...quizInput, idempotencyKey, waitMs },
     },
-    ({ idempotencyKey: key, ...input }, { signal }) =>
-      runTool(() => submit("video", input, key, signal, () => prepareQuiz(input))),
+    ({ idempotencyKey: key, waitMs: duration, ...input }, { signal }) =>
+      runTool(() => submitAndWait(duration, "video", input, key, signal, () => prepareQuiz(input))),
   );
   server.registerTool(
     "create_vocabulary_quiz_pdf",
@@ -251,17 +321,17 @@ export const createMediaServer = (
     "submit_vocabulary_quiz_pdf",
     {
       description:
-        "Submit an asynchronous PDF render. Use get_media_job with the returned jobId to retrieve the PDF.",
-      inputSchema: { ...quizInput, idempotencyKey },
+        "Submit a PDF render. Pass waitMs to wait for the PDF; use wait_media_job if still running.",
+      inputSchema: { ...quizInput, idempotencyKey, waitMs },
     },
-    ({ idempotencyKey: key, ...input }, { signal }) =>
-      runTool(() => submit("pdf", input, key, signal, () => prepareQuiz(input))),
+    ({ idempotencyKey: key, waitMs: duration, ...input }, { signal }) =>
+      runTool(() => submitAndWait(duration, "pdf", input, key, signal, () => prepareQuiz(input))),
   );
   server.registerTool(
     "cancel_media_job",
     {
       description:
-        "Request cancellation of a Media job. A cancelling job is still cleaning up. Poll get_media_job.",
+        "Request cancellation of a Media job. A cancelling job is still cleaning up. Use wait_media_job for its result.",
       inputSchema: { jobId },
     },
     ({ jobId: id }, { signal }) =>
@@ -280,7 +350,7 @@ export const createMediaServer = (
     "get_media_job",
     {
       description:
-        "Check a Media job. Poll queued or running jobs with a short delay. A successful job returns fileIds and local paths over STDIO or authenticated download paths over HTTP.",
+        "Read the current state of a Media job. Use wait_media_job to wait for active jobs. A successful job returns fileIds and local paths over STDIO or authenticated download paths over HTTP.",
       inputSchema: { jobId: jobId.describe("The jobId returned when submitting the job.") },
     },
     ({ jobId: id }, { signal }) =>
@@ -288,42 +358,23 @@ export const createMediaServer = (
         const record = await files.readJob(id);
         if (!record) return { jobId: id, status: "not_found" };
         const job = await status(id, record, signal);
-        if (job.status === "succeeded" && !job.files.length) {
-          throw new MediaError("Media backend reported success without any files.");
-        }
-        return {
-          jobId: id,
-          kind: record.kind,
-          status: job.status,
-          ...(job.status === "failed"
-            ? {
-                error: {
-                  code: job.error_code ?? "job_failed",
-                  stage: job.stage ?? "unknown",
-                  message: {
-                    invalid_asset: "A quiz asset could not be decoded.",
-                    output_unwritable: "The media output could not be written.",
-                    render_failed: "The quiz renderer failed.",
-                    generation_failed: "The media provider could not produce the asset.",
-                    job_failed: "The media backend reported a failed job.",
-                  }[job.error_code ?? "job_failed"],
-                },
-              }
-            : {}),
-          ...(job.cancellation_requested ? { cancellationRequested: true } : {}),
-          ...(job.duration_seconds !== undefined ? { durationSeconds: job.duration_seconds } : {}),
-          ...(job.out_time_seconds !== undefined ? { renderedSeconds: job.out_time_seconds } : {}),
-          ...(job.sentence_timings !== undefined ? { sentenceTimings: job.sentence_timings } : {}),
-          files:
-            job.status === "succeeded"
-              ? await Promise.all(
-                  job.files.map(({ path }) =>
-                    files.describeFile(id, path, local, record.outputDirectory),
-                  ),
-                )
-              : [],
-        };
+        return describeJob(id, record, job);
       }),
+  );
+  server.registerTool(
+    "wait_media_job",
+    {
+      description:
+        "Wait for an existing Media job to finish, returning its files or terminal error. If the wait expires, returns its active state and same jobId; wait again without submitting a new job.",
+      inputSchema: {
+        jobId,
+        waitMs: waitMs.describe(
+          "Maximum wait in milliseconds. Defaults to 600000. Set the caller timeout higher.",
+        ),
+      },
+    },
+    ({ jobId: id, waitMs: duration }, { signal }) =>
+      runTool(() => waitForJob(id, duration ?? 600_000, signal)),
   );
   server.registerTool(
     "release_media_file",

@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { JobKind } from "./types.ts";
+import { readJobEvents } from "./job-events.ts";
+import type { JobKind, JobStatus } from "./types.ts";
 import { backendFile, jobStatus, MediaError } from "./types.ts";
 
 const jobRoutes = {
@@ -137,6 +138,25 @@ export const createMediaClient = (endpoint: string, token?: string) => {
       const parsed = jobStatus.parse(result);
       if (parsed.job_id !== id) throw new MediaError("Media backend returned a different job ID.");
       return parsed;
+    },
+    watch: async (
+      kind: JobKind,
+      id: string,
+      signal: AbortSignal,
+      update: (job: JobStatus) => void,
+    ) => {
+      const response = await fetch(
+        new URL([jobRoutes[kind].status, id, "events"].join("/"), base),
+        {
+          headers: {
+            accept: "text/event-stream",
+            ...(token ? { authorization: ["Bearer", token].join(" ") } : {}),
+          },
+          redirect: "error",
+          signal,
+        },
+      );
+      await readJobEvents(response, id, update);
     },
     cancel: async (kind: JobKind, id: string, signal: AbortSignal) => {
       const result = await request([jobRoutes[kind].status, id].join("/"), signal, {
