@@ -32,7 +32,17 @@ const quizStyle = {
 };
 
 const fixtureBackend = (submissions: Map<string, number>, image: { ready: boolean }) => {
-  const jobs = new Map<string, { path: string; resource: string; name: string; status: string }>();
+  const jobs = new Map<
+    string,
+    {
+      path: string;
+      resource: string;
+      name: string;
+      status: string;
+      stalled: boolean;
+      legacy: boolean;
+    }
+  >();
   return createServer(async (req, res) => {
     try {
       assert.equal(req.headers.authorization, "Bearer fixture-backend");
@@ -53,6 +63,28 @@ const fixtureBackend = (submissions: Map<string, number>, image: { ready: boolea
         if (!job) return res.writeHead(409).end();
         job.status = "cancelled";
         return res.end(JSON.stringify({ job_id: job.resource, status: job.status }));
+      }
+      if (req.method === "GET" && req.url?.endsWith("/events")) {
+        const job = jobs.get(req.url.slice(0, -"/events".length));
+        if (!job || job.legacy) return res.writeHead(404).end();
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        const event = (snapshot: object) =>
+          `event: status\r\ndata: ${JSON.stringify(snapshot)}\r\n\r\n`;
+        res.write(": keep-alive\r\n\r\n");
+        res.write(event({ job_id: job.resource, status: "running" }));
+        if (job.stalled) {
+          job.stalled = false;
+          return;
+        }
+        await writeFile(join(job.path, job.name), job.name);
+        job.status = "succeeded";
+        const frame = event({
+          job_id: job.resource,
+          status: "succeeded",
+          files: [{ path: job.name }],
+        });
+        res.write(frame.slice(0, -1));
+        return res.end(frame.slice(-1));
       }
       if (req.method === "GET") {
         const job = jobs.get(req.url ?? "");
@@ -134,6 +166,8 @@ const fixtureBackend = (submissions: Map<string, number>, image: { ready: boolea
       const id = String(jobs.size + 1);
       jobs.set([resource[0], id].join("/"), {
         path,
+        stalled: body.prompt === "Slow fixture",
+        legacy: body.prompt === "Legacy fixture",
         resource: id,
         name: resource[1],
         status: body.title === "Failed fixture" ? "failed" : "running",
@@ -248,11 +282,34 @@ for (const mode of ["stdio", "http"] as const) {
       });
       imageHealth.ready = true;
       const image = await complete("generate_image", imageArgs);
-      const speech = await complete("generate_speech", {
-        text: "It is",
-        voice: "en-US-JennyNeural",
-        rate: "-10%",
+      const waitedImage = await call("generate_image", { ...imageArgs, waitMs: 10_000 });
+      assert.equal(jobState.parse(waitedImage).status, "succeeded");
+      assert.deepEqual(fileResult.parse(waitedImage).files, [image]);
+      const slowArgs = { ...imageArgs, prompt: "Slow fixture", idempotencyKey: "slow-fixture" };
+      const slow = submitted.parse(await call("generate_image", slowArgs));
+      const waiting = z.object({ jobId: z.uuidv4(), status: z.enum(["queued", "running"]) });
+      assert.equal(
+        waiting.parse(await call("wait_media_job", { jobId: slow.jobId, waitMs: 300 })).jobId,
+        slow.jobId,
+      );
+      const resumed = await call("wait_media_job", { jobId: slow.jobId });
+      assert.equal(jobState.parse(resumed).status, "succeeded");
+      assert.equal(fileResult.parse(resumed).files[0].fileId, [slow.jobId, "image.png"].join("/"));
+      const legacy = await call("generate_image", {
+        ...imageArgs,
+        prompt: "Legacy fixture",
+        idempotencyKey: "legacy-fixture",
+        waitMs: 10_000,
       });
+      assert.equal(jobState.parse(legacy).status, "succeeded");
+      const speech = fileResult.parse(
+        await call("generate_speech", {
+          text: "It is",
+          voice: "en-US-JennyNeural",
+          rate: "-10%",
+          waitMs: 10_000,
+        }),
+      ).files[0];
       const quiz = {
         questions: [
           {

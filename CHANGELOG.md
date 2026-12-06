@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Media MCP: wait for image, speech, video and PDF results in the tool call, and resume waiting on the same job ID when the wait expires.
+
 ## [0.4.1] - 2026-12-05
 
 ### Fixed

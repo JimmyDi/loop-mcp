@@ -55,6 +55,9 @@ test("starts lazily, keeps queued jobs alive and restores results after shutdown
             await writeFile(join(path, "image.png"), "image");
             return { job_id: id, status: "succeeded", files: [{ path: "image.png" }] };
           },
+          watch: async () => {
+            throw new Error("Unexpected event stream");
+          },
           cancel: async () => false as const,
           check: async () => ({ ok: true }),
           pdf: async () => ({ files: [] }),
