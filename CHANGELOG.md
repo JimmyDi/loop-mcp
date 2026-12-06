@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-06
+
+### Fixed
+
+- Media MCP: clarify that omitting the output directory uses scratch storage and that explicit directories require a configured shared artifact root.
+
 ## [0.5.0] - 2026-12-06
 
 ### Added
