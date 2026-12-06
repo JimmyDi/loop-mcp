@@ -15,6 +15,7 @@ const modules = [
   "media/client",
   "media/files",
   "media/idempotency",
+  "media/job-events",
   "media/jobs",
   "media/schemas",
   "media/server",
