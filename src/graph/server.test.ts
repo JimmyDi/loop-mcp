@@ -95,3 +95,37 @@ test("draft failures distinguish local sign-in and Graph authorization rejection
     await server.close();
   }
 });
+
+test("OneDrive read failures report safe HTTP or response-validation codes", async () => {
+  let invalidResponse = false;
+  const graph = createGraphClient(
+    async () => "synthetic",
+    async () =>
+      invalidResponse
+        ? Response.json({ synthetic: "Private test data" })
+        : new Response("Private test data", { status: 404 }),
+  );
+  const client = new Client({ name: "graph-test", version: "1" });
+  const server = createGraphServer(graph);
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  try {
+    const callList = () => client.callTool({ name: "list_onedrive_files", arguments: {} });
+    const rejected = await callList();
+    assert.equal(rejected.isError, true);
+    assert.deepEqual(rejected.structuredContent, {
+      error: { code: "graph_read_http_error", stage: "request", status: 404 },
+    });
+    invalidResponse = true;
+    const malformed = await callList();
+    assert.equal(malformed.isError, true);
+    assert.deepEqual(malformed.structuredContent, {
+      error: { code: "graph_read_invalid_response", stage: "response" },
+    });
+    assert.doesNotMatch(JSON.stringify([rejected, malformed]), /Private test data/);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});

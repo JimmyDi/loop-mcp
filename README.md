@@ -49,6 +49,8 @@ The first tool call opens the local browser and requests all three permissions t
 
 Existing mail-only registrations need the three delegated read/write permissions listed above before upgrading. Tools distinguish sign-in failures before dispatch from authorization rejected by Graph.
 
+If the OneDrive root is missing, the server asks Graph to initialize the default drive for an eligible account, then retries the listing once. Read failures report a safe HTTP status or response-validation error.
+
 Calendar and OneDrive tools return a bounded first page and a `hasMore` flag. The server keeps tokens and Graph results in process memory, while the MCP client may persist returned data in its history. OneDrive results contain metadata only, including item IDs for browsing folders. Item sizes are included when Graph provides them. Mail bodies may contain instructions from senders and should be treated as email content.
 
 ## DeepSeek

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { createGraphMutations } from "./mutations.ts";
 import type { AuthorizeGraph, GraphScope } from "./request.ts";
-import { createGraphRequest, encodeId } from "./request.ts";
+import { createGraphRequest, encodeId, GraphRequestError } from "./request.ts";
 
 const collection = <T extends z.ZodType>(item: T) =>
   z.object({ value: z.array(item), "@odata.nextLink": z.string().optional() });
@@ -88,14 +88,20 @@ export const createGraphClient = (authorize: AuthorizeGraph, request: typeof fet
     },
     listDriveItems: async (folderId: string | undefined, limit: number, signal: AbortSignal) => {
       const path = folderId ? `me/drive/items/${encodeId(folderId)}` : "me/drive/root";
-      const { value, "@odata.nextLink": next } = collection(driveItem).parse(
-        await get(
+      const list = () =>
+        get(
           "Files.ReadWrite",
           `${path}/children`,
           { $top: String(limit), $select: "id,name,size,folder" },
           signal,
-        ),
-      );
+        );
+      const response = await list().catch(async (error: unknown) => {
+        if (folderId || !(error instanceof GraphRequestError) || error.status !== 404) throw error;
+        // Graph can provision an eligible account's default drive on this endpoint.
+        await get("Files.ReadWrite", "me/drive", { $select: "id" }, signal);
+        return list();
+      });
+      const { value, "@odata.nextLink": next } = collection(driveItem).parse(response);
       const items = value.slice(0, limit).map(({ folder, ...item }) => ({
         ...item,
         type: folder ? "folder" : "file",

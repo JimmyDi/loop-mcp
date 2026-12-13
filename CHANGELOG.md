@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-13
+
+### Fixed
+
+- Graph MCP: initialize an eligible user’s default OneDrive when a root listing returns 404, and report safe HTTP or response-validation errors for reads.
+
 ## [0.7.1] - 2026-12-13
 
 ### Breaking Changes

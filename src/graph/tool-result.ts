@@ -13,10 +13,11 @@ export const calendarDateTime = z.union([
   z.iso.datetime({ offset: true, precision: -1 }),
 ]);
 
-export const graphResult = async (
+const graphToolResult = async (
   scope: GraphScope,
   signal: AbortSignal,
   operation: () => Promise<unknown>,
+  readOnly: boolean,
 ): Promise<CallToolResult> => {
   try {
     const result = await operation();
@@ -49,9 +50,39 @@ export const graphResult = async (
         structuredContent: { error: { code: "graph_access_rejected", stage: "request" } },
       };
     }
+    if (readOnly && error instanceof GraphRequestError) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: `Microsoft Graph read failed with HTTP ${error.status}.` }],
+        structuredContent: {
+          error: { code: "graph_read_http_error", stage: "request", status: error.status },
+        },
+      };
+    }
+    if (readOnly && (error instanceof z.ZodError || error instanceof SyntaxError)) {
+      return {
+        isError: true,
+        content: [
+          { type: "text", text: "Microsoft Graph returned a response the tool could not read." },
+        ],
+        structuredContent: { error: { code: "graph_read_invalid_response", stage: "response" } },
+      };
+    }
     return {
       isError: true,
       content: [{ type: "text", text: "Microsoft Graph could not complete the request." }],
     };
   }
 };
+
+export const graphResult = (
+  scope: GraphScope,
+  signal: AbortSignal,
+  operation: () => Promise<unknown>,
+) => graphToolResult(scope, signal, operation, false);
+
+export const graphReadResult = (
+  scope: GraphScope,
+  signal: AbortSignal,
+  operation: () => Promise<unknown>,
+) => graphToolResult(scope, signal, operation, true);
