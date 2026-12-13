@@ -6,28 +6,28 @@ import {
 } from "@azure/msal-node";
 import open from "open";
 import { createSignInCallback } from "./browser.ts";
-import type { AuthorizeMail } from "./client.ts";
+import type { AuthorizeGraph } from "./request.ts";
 
-const scopes = ["https://graph.microsoft.com/Mail.ReadBasic"];
 const interactionTimeoutMs = 180_000;
 
-type MailAuthClient = Pick<
+type GraphAuthClient = Pick<
   PublicClientApplication,
   "acquireTokenSilent" | "getAuthCodeUrl" | "acquireTokenByCode"
 >;
 
-export const createMailAuthorization = (
+export const createGraphAuthorization = (
   clientId: string,
-  client: MailAuthClient = new PublicClientApplication({
+  client: GraphAuthClient = new PublicClientApplication({
     auth: { clientId, authority: "https://login.microsoftonline.com/consumers" },
   }),
   openBrowser: (url: string) => Promise<unknown> = open,
-): AuthorizeMail => {
+): AuthorizeGraph => {
   const crypto = new CryptoProvider();
   let account: AccountInfo | undefined;
   let signingIn = false;
 
-  return async (signal, forceRefresh = false) => {
+  return async (scope, signal, forceRefresh = false) => {
+    const scopes = [`https://graph.microsoft.com/${scope}`];
     signal.throwIfAborted();
     if (account) {
       try {

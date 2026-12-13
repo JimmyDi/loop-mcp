@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import type { AccountInfo, AuthenticationResult } from "@azure/msal-node";
-import { createMailAuthorization } from "./auth.ts";
+import { InteractionRequiredAuthError } from "@azure/msal-node";
+import { createGraphAuthorization } from "./auth.ts";
 
 const account: AccountInfo = {
   homeAccountId: "test-account",
@@ -15,7 +16,8 @@ const account: AccountInfo = {
 const authFixture = (browse: (url: string) => Promise<unknown>) => {
   const calls: string[] = [];
   let challenge: string | undefined;
-  const authorize = createMailAuthorization(
+  const granted = new Set<string>();
+  const authorize = createGraphAuthorization(
     "test-app",
     {
       getAuthCodeUrl: async ({
@@ -26,7 +28,8 @@ const authFixture = (browse: (url: string) => Promise<unknown>) => {
         codeChallengeMethod,
       }) => {
         calls.push("authorize");
-        assert.deepEqual(scopes, ["https://graph.microsoft.com/Mail.ReadBasic"]);
+        assert.equal(scopes.length, 1);
+        calls.push(scopes[0]);
         assert.equal(codeChallengeMethod, "S256");
         challenge = codeChallenge;
         const url = new URL(redirectUri);
@@ -35,7 +38,7 @@ const authFixture = (browse: (url: string) => Promise<unknown>) => {
         url.searchParams.set("code", "synthetic-code");
         return url.href;
       },
-      acquireTokenByCode: async ({ code, codeVerifier }) => {
+      acquireTokenByCode: async ({ code, codeVerifier, scopes }) => {
         calls.push("exchange");
         assert.equal(code, "synthetic-code");
         assert.equal(
@@ -44,11 +47,15 @@ const authFixture = (browse: (url: string) => Promise<unknown>) => {
             .digest("base64url"),
           challenge,
         );
+        for (const scope of scopes) granted.add(scope);
         return { accessToken: "initial", account } as AuthenticationResult;
       },
-      acquireTokenSilent: async ({ account: current, forceRefresh }) => {
+      acquireTokenSilent: async ({ account: current, forceRefresh, scopes }) => {
         assert.equal(current.homeAccountId, account.homeAccountId);
         calls.push(forceRefresh ? "refresh" : "silent");
+        if (scopes.some((scope) => !granted.has(scope))) {
+          throw new InteractionRequiredAuthError("consent_required", "Synthetic consent required");
+        }
         return { accessToken: "cached", account } as AuthenticationResult;
       },
     },
@@ -68,15 +75,28 @@ test("waits for a matching browser callback, then reuses the same account silent
   });
   const signal = new AbortController().signal;
   assert.deepEqual(calls, []);
-  assert.equal(await authorize(signal), "initial");
-  assert.equal(await authorize(signal), "cached");
-  assert.equal(await authorize(signal, true), "cached");
-  assert.deepEqual(calls, ["authorize", "exchange", "silent", "refresh"]);
+  assert.equal(await authorize("Mail.ReadBasic", signal), "initial");
+  assert.equal(await authorize("Mail.ReadBasic", signal), "cached");
+  assert.equal(await authorize("Mail.ReadBasic", signal, true), "cached");
+  assert.equal(await authorize("Calendars.ReadWrite", signal), "initial");
+  assert.equal(await authorize("Mail.ReadBasic", signal), "cached");
+  assert.deepEqual(calls, [
+    "authorize",
+    "https://graph.microsoft.com/Mail.ReadBasic",
+    "exchange",
+    "silent",
+    "refresh",
+    "silent",
+    "authorize",
+    "https://graph.microsoft.com/Calendars.ReadWrite",
+    "exchange",
+    "silent",
+  ]);
 });
 
 test("cancellation before browser consent prevents code redemption", async () => {
   const controller = new AbortController();
   const { authorize, calls } = authFixture(async () => controller.abort());
-  await assert.rejects(authorize(controller.signal), { name: "AbortError" });
-  assert.deepEqual(calls, ["authorize"]);
+  await assert.rejects(authorize("Mail.ReadBasic", controller.signal), { name: "AbortError" });
+  assert.deepEqual(calls, ["authorize", "https://graph.microsoft.com/Mail.ReadBasic"]);
 });

@@ -1,36 +1,78 @@
 import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { ListRecentMail } from "./client.ts";
-import { GraphRequestError } from "./client.ts";
+import type { GraphClient } from "./client.ts";
+import { graphResult, itemId } from "./tool-result.ts";
+import { registerGraphWriteTools } from "./write-tools.ts";
 
 const { version }: { version: string } = JSON.parse(
   readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
 );
 
-export const createGraphServer = (listRecentMail: ListRecentMail) => {
+const listLimit = z.number().int().min(1).max(100).default(25);
+const calendarRange = z
+  .object({
+    start: z.iso.datetime({ offset: true }).describe("Inclusive start with a UTC offset or Z."),
+    end: z.iso.datetime({ offset: true }).describe("End after start, with a UTC offset or Z."),
+    limit: listLimit,
+  })
+  .refine(({ start, end }) => Date.parse(start) < Date.parse(end), {
+    message: "End must be later than start.",
+    path: ["end"],
+  });
+const annotations = { readOnlyHint: true };
+
+export const createGraphServer = (graph: GraphClient) => {
   const server = new McpServer({ name: "loop-mcp-graph", version });
   server.registerTool(
     "list_recent_mail",
     {
       description:
-        "List recent Outlook mail subjects and received times. First use may open Microsoft sign-in in the browser.",
-      inputSchema: { limit: z.number().int().min(1).max(25).default(5) },
-      annotations: { readOnlyHint: true },
+        "List recent Outlook mail subjects and received times. Request include_ids when a message needs to be opened with get_mail_body. First use may open Microsoft sign-in.",
+      inputSchema: {
+        limit: z.number().int().min(1).max(25).default(5),
+        include_ids: z.boolean().default(false),
+      },
+      annotations,
     },
-    async ({ limit }, { signal }) => {
-      try {
-        const messages = await listRecentMail(limit, signal);
-        return { content: [{ type: "text", text: JSON.stringify({ messages }) }] };
-      } catch (error) {
-        signal.throwIfAborted();
-        const message =
-          error instanceof GraphRequestError && error.status === 403
-            ? "Microsoft Graph denied access. Check the Mail.ReadBasic delegated permission and account access."
-            : "Unable to read Outlook mail. Complete Microsoft sign-in in the browser if prompted.";
-        return { isError: true, content: [{ type: "text", text: message }] };
-      }
-    },
+    ({ limit, include_ids }, { signal }) =>
+      graphResult("Mail.ReadBasic", signal, () => graph.listRecentMail(limit, include_ids, signal)),
   );
+  server.registerTool(
+    "get_mail_body",
+    {
+      description:
+        "Read an Outlook message as plain text. Use a message ID from list_recent_mail. May require Mail.Read consent.",
+      inputSchema: { message_id: itemId },
+      annotations,
+    },
+    ({ message_id }, { signal }) =>
+      graphResult("Mail.Read", signal, () => graph.getMailBody(message_id, signal)),
+  );
+  server.registerTool(
+    "list_calendar_events",
+    {
+      description:
+        "List events on the main Outlook calendar within an explicit time range. May require Calendars.ReadWrite consent.",
+      inputSchema: calendarRange,
+      annotations,
+    },
+    ({ start, end, limit }, { signal }) =>
+      graphResult("Calendars.ReadWrite", signal, () =>
+        graph.listCalendarEvents(start, end, limit, signal),
+      ),
+  );
+  server.registerTool(
+    "list_onedrive_files",
+    {
+      description:
+        "List file and folder metadata in the OneDrive root or a folder. May require Files.ReadWrite consent.",
+      inputSchema: { folder_id: itemId.optional(), limit: listLimit },
+      annotations,
+    },
+    ({ folder_id, limit }, { signal }) =>
+      graphResult("Files.ReadWrite", signal, () => graph.listDriveItems(folder_id, limit, signal)),
+  );
+  registerGraphWriteTools(server, graph);
   return server;
 };

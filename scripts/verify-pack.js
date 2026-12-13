@@ -61,10 +61,23 @@ try {
       }),
     );
     assert.deepEqual(graph.getServerVersion(), { name: "loop-mcp-graph", version });
-    assert.deepEqual(
-      (await graph.listTools()).tools.map(({ name }) => name),
-      ["list_recent_mail"],
-    );
+    assert.deepEqual((await graph.listTools()).tools.map(({ name }) => name).sort(), [
+      "create_calendar_event",
+      "create_mail_draft",
+      "create_onedrive_folder",
+      "create_onedrive_text_file",
+      "delete_calendar_event",
+      "delete_mail",
+      "delete_onedrive_item",
+      "get_mail_body",
+      "list_calendar_events",
+      "list_onedrive_files",
+      "list_recent_mail",
+      "rename_onedrive_item",
+      "replace_onedrive_text_file",
+      "update_calendar_event",
+      "update_mail_draft",
+    ]);
   } finally {
     await graph.close();
   }

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-13
+
+### Added
+
+- Graph MCP: read Outlook message bodies, create or edit drafts, and delete messages.
+- Graph MCP: list, create, update, or delete Outlook calendar events.
+- Graph MCP: browse OneDrive, create folders and UTF-8 text files, rename or delete items, and replace text file content.
+- Graph MCP: request the delegated permission for each tool on demand through the existing browser sign-in flow.
+
 ## [0.6.0] - 2026-12-13
 
 ### Added
