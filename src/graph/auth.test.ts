@@ -15,8 +15,13 @@ const account: AccountInfo = {
 
 const allScopes = [
   "https://graph.microsoft.com/Mail.ReadWrite",
+  "https://graph.microsoft.com/Mail.Send",
   "https://graph.microsoft.com/Calendars.ReadWrite",
   "https://graph.microsoft.com/Files.ReadWrite",
+  "https://graph.microsoft.com/Files.ReadWrite.All",
+  "https://graph.microsoft.com/Tasks.ReadWrite",
+  "https://graph.microsoft.com/Contacts.ReadWrite",
+  "https://graph.microsoft.com/Notes.ReadWrite",
 ];
 
 const authFixture = (browse: (url: string) => Promise<unknown>) => {
@@ -83,7 +88,7 @@ const authFixture = (browse: (url: string) => Promise<unknown>) => {
   };
 };
 
-test("authorizes all three Graph permissions in one browser flow and reuses them silently", async () => {
+test("authorizes all Graph permissions in one browser flow and reuses them silently", async () => {
   const { authorize, calls } = authFixture(async (url) => {
     const invalid = new URL(url);
     invalid.searchParams.set("state", "invalid");
@@ -95,10 +100,15 @@ test("authorizes all three Graph permissions in one browser flow and reuses them
   const signal = new AbortController().signal;
   assert.deepEqual(calls, []);
   assert.equal(await authorize("Mail.ReadWrite", signal), "initial");
+  assert.equal(await authorize("Mail.Send", signal), "cached");
   assert.equal(await authorize("Calendars.ReadWrite", signal), "cached");
   assert.equal(await authorize("Files.ReadWrite", signal), "cached");
+  assert.equal(await authorize("Files.ReadWrite.All", signal), "cached");
+  assert.equal(await authorize("Tasks.ReadWrite", signal), "cached");
+  assert.equal(await authorize("Contacts.ReadWrite", signal), "cached");
+  assert.equal(await authorize("Notes.ReadWrite", signal), "cached");
   assert.equal(await authorize("Mail.ReadWrite", signal, true), "cached");
-  assert.deepEqual(calls, ["authorize", "exchange", "silent", "silent", "refresh"]);
+  assert.deepEqual(calls, ["authorize", "exchange", ...Array(7).fill("silent"), "refresh"]);
 });
 
 test("cancellation before browser consent prevents code redemption", async () => {

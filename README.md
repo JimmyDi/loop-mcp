@@ -5,14 +5,16 @@ A collection of standalone Model Context Protocol servers. Requires Node.js 24 o
 | Command | Server |
 | --- | --- |
 | `loop-mcp-deepseek` | DeepSeek Search, Fetch, OCR, ASR and TTS |
-| `loop-mcp-graph` | Microsoft Graph access to Outlook mail, calendar and OneDrive |
+| `loop-mcp-graph` | Microsoft Graph access to Outlook, OneDrive, To Do, OneNote and Excel |
 | `loop-mcp-media` | Image generation, Edge TTS and vocabulary quiz video/PDF |
 
 ## Microsoft Graph
 
 Create a [Microsoft Entra app registration](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app)
 that supports personal Microsoft accounts. Under **Authentication**, add the **Mobile and desktop applications**
-platform and register `http://localhost`. Under **API permissions**, add the Microsoft Graph delegated permissions `Mail.ReadWrite`, `Calendars.ReadWrite` and `Files.ReadWrite`.
+platform and register `http://localhost`. Under **API permissions**, add these Microsoft Graph delegated permissions:
+`Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`, `Files.ReadWrite`, `Files.ReadWrite.All`,
+`Tasks.ReadWrite`, `Contacts.ReadWrite` and `Notes.ReadWrite`.
 Use the application (client) ID as `GRAPH_CLIENT_ID` in the MCP server environment.
 
 Configure a local STDIO MCP server with command `npx` and these separate arguments:
@@ -30,7 +32,7 @@ Set the client tool timeout to at least 240 seconds for first-use sign-in. Tool 
 | --- | --- | --- |
 | `list_recent_mail` | Optional `limit` (1–25, default 5). Set `include_ids` to get IDs for opening messages. | `Mail.ReadWrite` |
 | `get_mail_body` | `message_id` from `list_recent_mail`. Returns plain text up to 12,000 UTF-16 code units and a `truncated` flag. | `Mail.ReadWrite` |
-| `list_calendar_events` | `start` and `end` are ISO 8601 timestamps with a UTC offset or Z. Seconds are optional. Optional `limit` (1–100, default 25). | `Calendars.ReadWrite` |
+| `list_calendar_events` | `start` and `end` are ISO 8601 timestamps with a UTC offset or Z. Seconds are optional. Optional `calendar_id` and `limit` (1–100, default 25). | `Calendars.ReadWrite` |
 | `list_onedrive_files` | Optional `folder_id` to browse a folder, or omit it for the root. Optional `limit` (1–100, default 25). | `Files.ReadWrite` |
 
 ### Write operations
@@ -38,20 +40,56 @@ Set the client tool timeout to at least 240 seconds for first-use sign-in. Tool 
 | Resource | Tools | Delegated permission |
 | --- | --- | --- |
 | Outlook mail | `create_mail_draft`, `update_mail_draft`, `delete_mail` | `Mail.ReadWrite` |
+| Outlook mail | `send_mail_draft` | `Mail.Send` |
 | Outlook calendar | `create_calendar_event`, `update_calendar_event`, `delete_calendar_event` | `Calendars.ReadWrite` |
 | OneDrive | `create_onedrive_folder`, `create_onedrive_text_file`, `rename_onedrive_item`, `replace_onedrive_text_file`, `delete_onedrive_item` | `Files.ReadWrite` |
 
-Draft tools save messages in Outlook. Calendar listing returns event IDs for updates and deletion. Creating an event adds it to the main calendar. Updating or deleting an existing meeting can notify attendees.
+Draft tools save messages in Outlook. To send a draft, pass its message ID to `send_mail_draft`. A result with `status: "accepted"` confirms that Microsoft queued the send request. If the result is unknown, check Outlook Sent Items before retrying. Calendar listing returns event IDs for updates and deletion. Creating an event defaults to the main calendar. Supply a calendar ID to select another. Updating or deleting an existing meeting can notify attendees.
 OneDrive writes support folders and UTF-8 text files. Creation fails on conflicting names, and content replacement explicitly overwrites the whole file by ID. Deleting a folder affects its contents.
-The MCP client controls how it prompts for write approval. Updates, overwrites and deletes carry the MCP destructive hint. The CLI does not automatically retry writes after a Graph error.
+The MCP client controls how it prompts for write approval. Updates, overwrites, sends and deletes carry the MCP destructive hint. The CLI does not automatically retry writes after a Graph error.
 
-The first tool call opens the local browser and requests all three permissions together. When Microsoft grants the requested permissions, the server resumes the original call and silently obtains tokens for later tools. Restart the server to switch accounts. The browser may reopen if authorization expires or a permission is revoked.
+### Mail folders, search and attachments
 
-Existing mail-only registrations need the three delegated read/write permissions listed above before upgrading. Tools distinguish sign-in failures before dispatch from authorization rejected by Graph.
+- Use `list_mail_folders` to discover folders and `list_mail_messages` to list a folder by ID or well-known name such as `inbox`, `drafts` or `sentitems`. The list includes the message ID and draft/read state. `search_mail` searches the mailbox or a selected folder. `move_mail` returns the message ID after the move. `mark_mail_read` sets read or unread state.
+- `list_mail_attachments` lists attachment metadata. `get_mail_attachment` reads a file attachment as base64, and `add_mail_attachment` attaches a base64 file to an existing draft. The file limit is under 3 MB. Item and reference attachments can appear in the list.
+- `reply_mail` and `forward_mail` send through Outlook using `Mail.Send`. Microsoft returns `status: "accepted"` when it queues the send.
+
+### Additional calendar operations
+
+`list_calendars` returns calendar IDs for `list_calendar_events`, `create_calendar_event` and `get_calendar_availability`. Availability lists busy intervals from the selected calendar. Follow all pages before interpreting gaps. [Graph getSchedule](https://learn.microsoft.com/en-us/graph/api/calendar-getschedule?view=graph-rest-1.0) does not support querying other people's schedules with personal Microsoft accounts.
+
+Create or update an event with `location`, `reminder_minutes`, `attendees` and `recurrence`. Updating with `add_attendees` retains the existing list and adds required attendees. Updating with `attendees` replaces the list. Outlook can send invitations or updates when meeting attendees are present. Pass `null` for location, reminder or recurrence to clear it. Recurrence uses UTC dates and accepts daily, weekly, absolute monthly or absolute yearly patterns. For a finite series, provide either `end_date` or `occurrences`. Use `seriesMasterId` from an occurrence to edit the entire series.
+
+### OneDrive search, transfer and recovery
+
+- `search_onedrive_files` searches the default drive. `move_onedrive_item` and `copy_onedrive_item` accept a destination folder ID in the same drive. A copy marked `accepted` is queued. Check the destination for completion.
+- `share_onedrive_item` creates an anonymous `view` or `edit` link. Anyone holding the link can use the selected access.
+- `read_onedrive_file_content` returns base64 bytes. Pass `nextOffset` as `offset` for the next range. Downloads and upload inputs are limited to 960 KiB of raw data per call. The client handles local files and base64 encoding or decoding.
+- For a binary upload, call `start_onedrive_upload` with the name and total byte size. Pass its `uploadId` as `upload_id` to `upload_onedrive_chunk` with `offset` and `content_base64`. Non-final chunks must be multiples of 320 KiB. Advance to `nextOffset` until `completed` is true. Use `get_onedrive_upload_status` after interruption to recover the next offset. Upload IDs last for the current MCP process and until Microsoft expires the session. An existing name produces a conflict.
+- `restore_onedrive_item` requires the original deleted item ID and `Files.ReadWrite.All`. Browse the recycle bin in the OneDrive website. Microsoft Graph does not document general personal OneDrive recycle-bin enumeration. [Restore a drive item](https://learn.microsoft.com/en-us/graph/api/driveitem-restore?view=graph-rest-1.0)
+
+For paginated Outlook and OneDrive tools, supply `nextCursor` as `cursor` to the same tool. Keep required arguments from the original call. Cursors expire after ten minutes or when the MCP process restarts.
+
+### To Do, contacts, OneNote and Excel
+
+| Service | Tools | Delegated permission |
+| --- | --- | --- |
+| Microsoft To Do | `list_todo_lists`, `list_todo_tasks`, `create_todo_task`, `complete_todo_task` | `Tasks.ReadWrite` |
+| Outlook contacts | `list_outlook_contacts`, `create_outlook_contact`, `update_outlook_contact` | `Contacts.ReadWrite` |
+| OneNote | `list_onenote_notebooks`, `list_onenote_sections`, `list_onenote_pages`, `get_onenote_page`, `create_onenote_page` | `Notes.ReadWrite` |
+| Excel | `list_excel_worksheets`, `get_excel_range`, `update_excel_range` | `Files.ReadWrite` |
+
+List tools return IDs, a bounded first page and a `hasMore` flag. Contact listing uses the default contacts folder. OneNote lists sections directly under a notebook. Page reads return up to 20,000 UTF-16 code units of untrusted HTML, and page creation escapes plain text before submitting HTML.
+
+Find an Excel workbook ID in OneDrive, then use `list_excel_worksheets` to find the worksheet ID. Read or update an A1 cell or rectangular range of at most 1,000 cells. For an update, supply a matching 2D matrix of strings, numbers, booleans or `null`. A null leaves the existing cell value intact.
+
+The first tool call opens the local browser and requests all eight permissions together. When Microsoft grants the requested permissions, the server resumes the original call and silently obtains tokens for later tools. Restart the server to switch accounts. The browser may reopen if authorization expires or a permission is revoked.
+
+Existing registrations must add any missing permissions from the list above before upgrading. Tools distinguish sign-in failures before dispatch from authorization rejected by Graph.
 
 If the OneDrive root is missing, the server asks Graph to initialize the default drive for an eligible account, then retries the listing once. Read failures report a safe HTTP status or response-validation error.
 
-Calendar and OneDrive tools return a bounded first page and a `hasMore` flag. The server keeps tokens and Graph results in process memory, while the MCP client may persist returned data in its history. OneDrive results contain metadata only, including item IDs for browsing folders. Item sizes are included when Graph provides them. Mail bodies may contain instructions from senders and should be treated as email content.
+The server keeps tokens, cursors and upload session URLs in process memory. The MCP client may persist returned data in its history. OneDrive listings include item IDs for browsing folders. Item sizes are included when Graph provides them. Item types come from Graph metadata and can be `folder`, `file`, `package` or `unknown`. Mail bodies may contain instructions from senders and should be treated as email content.
 
 ## DeepSeek
 

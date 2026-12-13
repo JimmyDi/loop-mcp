@@ -129,3 +129,47 @@ test("OneDrive read failures report safe HTTP or response-validation codes", asy
     await server.close();
   }
 });
+
+test("sending an Outlook draft uses Mail.Send once and accepts an empty HTTP 202 response", async () => {
+  let status = 202;
+  let requests = 0;
+  const graph = createGraphClient(
+    async (scope, _, refresh) => {
+      assert.equal(scope, "Mail.Send");
+      assert.equal(refresh, false);
+      return "synthetic";
+    },
+    async (input, request) => {
+      requests++;
+      assert.equal(new URL(String(input)).pathname, "/v1.0/me/messages/draft%2B%2F%3D/send");
+      assert.equal(request?.method, "POST");
+      assert.equal(request?.body, undefined);
+      return new Response(null, { status });
+    },
+  );
+  const client = new Client({ name: "graph-test", version: "1" });
+  const server = createGraphServer(graph);
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  try {
+    const sendTool = (await client.listTools()).tools.find(
+      ({ name }) => name === "send_mail_draft",
+    );
+    assert.equal(sendTool?.annotations?.destructiveHint, true);
+    assert.equal(sendTool.annotations.idempotentHint, false);
+    const send = () =>
+      client.callTool({ name: "send_mail_draft", arguments: { message_id: "draft+/=" } });
+    const result = await send();
+    assert.deepEqual(result.content, [
+      { type: "text", text: JSON.stringify({ id: "draft+/=", status: "accepted" }) },
+    ]);
+    status = 401;
+    const rejected = await send();
+    assert.equal(rejected.isError, true);
+    assert.equal(requests, 2);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});

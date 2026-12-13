@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-13
+
+### Breaking Changes
+
+- Graph MCP: add delegated Mail.Send, Files.ReadWrite.All, Tasks.ReadWrite, Contacts.ReadWrite, and Notes.ReadWrite permissions to the shared sign-in. Existing registrations must add them before upgrading. See [Graph setup](README.md#microsoft-graph).
+
+### Added
+
+- Graph MCP: send an existing Outlook draft by message ID using the new send_mail_draft tool.
+- Graph MCP: list and complete Microsoft To Do tasks, create and update Outlook contacts, browse and create OneNote pages, and read and update Excel worksheet ranges.
+- Graph MCP: browse Outlook mail folders, search and page through messages, manage file attachments, reply, forward, move messages, and set read status.
+- Graph MCP: browse Outlook calendars, inspect calendar availability, and manage invitations, recurring events, locations, and reminders.
+- Graph MCP: search and page through OneDrive, download binary ranges, upload binary files in resumable chunks, move and copy items, create sharing links, and restore deleted items by ID.
+
+### Fixed
+
+- Graph MCP: classify OneDrive folders from local or remote item metadata, including Personal Vault when Graph identifies it as a remote folder.
+
 ## [0.7.2] - 2026-12-13
 
 ### Fixed
