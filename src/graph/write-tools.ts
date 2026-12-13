@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { GraphClient } from "./client.ts";
-import { graphResult, itemId } from "./tool-result.ts";
+import { calendarDateTime, graphResult, itemId } from "./tool-result.ts";
 
 const creates = { readOnlyHint: false, destructiveHint: false, idempotentHint: false };
 const modifies = { readOnlyHint: false, destructiveHint: true, idempotentHint: false };
@@ -25,9 +25,8 @@ const draftUpdate = draft
       subject !== undefined || body !== undefined || recipients !== undefined,
     "Include at least one draft change.",
   );
-const dateTime = z.iso.datetime({ offset: true });
 const eventTime = z
-  .object({ start: dateTime, end: dateTime })
+  .object({ start: calendarDateTime, end: calendarDateTime })
   .refine(({ start, end }) => Date.parse(start) < Date.parse(end), {
     message: "End must be later than start.",
     path: ["end"],

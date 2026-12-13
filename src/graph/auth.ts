@@ -6,14 +6,24 @@ import {
 } from "@azure/msal-node";
 import open from "open";
 import { createSignInCallback } from "./browser.ts";
-import type { AuthorizeGraph } from "./request.ts";
+import type { AuthorizeGraph, GraphScope } from "./request.ts";
+import { graphScopes } from "./request.ts";
 
 const interactionTimeoutMs = 180_000;
+const authScope = (scope: GraphScope) => `https://graph.microsoft.com/${scope}`;
+const interactiveScopes = graphScopes.map(authScope);
 
 type GraphAuthClient = Pick<
   PublicClientApplication,
   "acquireTokenSilent" | "getAuthCodeUrl" | "acquireTokenByCode"
 >;
+
+const hasScope = (tokenScopes: readonly string[], scope: GraphScope) =>
+  tokenScopes.some((value) => {
+    const normalized = value.toLowerCase();
+    const name = scope.toLowerCase();
+    return normalized === name || normalized === `https://graph.microsoft.com/${name}`;
+  });
 
 export const createGraphAuthorization = (
   clientId: string,
@@ -27,13 +37,16 @@ export const createGraphAuthorization = (
   let signingIn = false;
 
   return async (scope, signal, forceRefresh = false) => {
-    const scopes = [`https://graph.microsoft.com/${scope}`];
     signal.throwIfAborted();
     if (account) {
       try {
-        const token = await client.acquireTokenSilent({ account, scopes, forceRefresh });
+        const token = await client.acquireTokenSilent({
+          account,
+          scopes: [authScope(scope)],
+          forceRefresh,
+        });
         signal.throwIfAborted();
-        return token.accessToken;
+        if (hasScope(token.scopes, scope)) return token.accessToken;
       } catch (error) {
         signal.throwIfAborted();
         if (!(error instanceof InteractionRequiredAuthError)) throw error;
@@ -50,7 +63,7 @@ export const createGraphAuthorization = (
       try {
         const { verifier, challenge } = await crypto.generatePkceCodes();
         const url = await client.getAuthCodeUrl({
-          scopes,
+          scopes: interactiveScopes,
           redirectUri: callback.redirectUri,
           state: callback.state,
           codeChallenge: challenge,
@@ -65,11 +78,14 @@ export const createGraphAuthorization = (
           code,
           codeVerifier: verifier,
           redirectUri: callback.redirectUri,
-          scopes,
+          scopes: interactiveScopes,
         });
         interactiveSignal.throwIfAborted();
         if (!token.account || (account && token.account.homeAccountId !== account.homeAccountId)) {
           throw new Error("Microsoft sign-in did not match the current account.");
+        }
+        if (!graphScopes.every((permission) => hasScope(token.scopes, permission))) {
+          throw new Error("Microsoft did not grant all requested Graph permissions.");
         }
         account = token.account;
         return token.accessToken;

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { GraphClient } from "./client.ts";
-import { graphResult, itemId } from "./tool-result.ts";
+import { calendarDateTime, graphResult, itemId } from "./tool-result.ts";
 import { registerGraphWriteTools } from "./write-tools.ts";
 
 const { version }: { version: string } = JSON.parse(
@@ -12,8 +12,8 @@ const { version }: { version: string } = JSON.parse(
 const listLimit = z.number().int().min(1).max(100).default(25);
 const calendarRange = z
   .object({
-    start: z.iso.datetime({ offset: true }).describe("Inclusive start with a UTC offset or Z."),
-    end: z.iso.datetime({ offset: true }).describe("End after start, with a UTC offset or Z."),
+    start: calendarDateTime.describe("Inclusive start with a UTC offset or Z."),
+    end: calendarDateTime.describe("End after start, with a UTC offset or Z."),
     limit: listLimit,
   })
   .refine(({ start, end }) => Date.parse(start) < Date.parse(end), {
@@ -36,18 +36,18 @@ export const createGraphServer = (graph: GraphClient) => {
       annotations,
     },
     ({ limit, include_ids }, { signal }) =>
-      graphResult("Mail.ReadBasic", signal, () => graph.listRecentMail(limit, include_ids, signal)),
+      graphResult("Mail.ReadWrite", signal, () => graph.listRecentMail(limit, include_ids, signal)),
   );
   server.registerTool(
     "get_mail_body",
     {
       description:
-        "Read an Outlook message as plain text. Use a message ID from list_recent_mail. May require Mail.Read consent.",
+        "Read an Outlook message as plain text. Use a message ID from list_recent_mail. May require Mail.ReadWrite consent.",
       inputSchema: { message_id: itemId },
       annotations,
     },
     ({ message_id }, { signal }) =>
-      graphResult("Mail.Read", signal, () => graph.getMailBody(message_id, signal)),
+      graphResult("Mail.ReadWrite", signal, () => graph.getMailBody(message_id, signal)),
   );
   server.registerTool(
     "list_calendar_events",

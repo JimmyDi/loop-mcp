@@ -12,8 +12,7 @@ A collection of standalone Model Context Protocol servers. Requires Node.js 24 o
 
 Create a [Microsoft Entra app registration](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app)
 that supports personal Microsoft accounts. Under **Authentication**, add the **Mobile and desktop applications**
-platform and register `http://localhost`. Under **API permissions**, add Microsoft Graph's delegated
-[`Mail.ReadBasic` permission](https://learn.microsoft.com/en-us/graph/api/user-list-messages#permissions).
+platform and register `http://localhost`. Under **API permissions**, add the Microsoft Graph delegated permissions `Mail.ReadWrite`, `Calendars.ReadWrite` and `Files.ReadWrite`.
 Use the application (client) ID as `GRAPH_CLIENT_ID` in the MCP server environment.
 
 Configure a local STDIO MCP server with command `npx` and these separate arguments:
@@ -29,9 +28,9 @@ Set the client tool timeout to at least 240 seconds for first-use sign-in. Tool 
 
 | Tool | Inputs | Delegated permission |
 | --- | --- | --- |
-| `list_recent_mail` | Optional `limit` (1–25, default 5). Set `include_ids` to get IDs for opening messages. | `Mail.ReadBasic` |
-| `get_mail_body` | `message_id` from `list_recent_mail`. Returns plain text up to 12,000 UTF-16 code units and a `truncated` flag. | `Mail.Read` |
-| `list_calendar_events` | `start` and `end` are ISO 8601 timestamps with offsets. Optional `limit` (1–100, default 25). | `Calendars.ReadWrite` |
+| `list_recent_mail` | Optional `limit` (1–25, default 5). Set `include_ids` to get IDs for opening messages. | `Mail.ReadWrite` |
+| `get_mail_body` | `message_id` from `list_recent_mail`. Returns plain text up to 12,000 UTF-16 code units and a `truncated` flag. | `Mail.ReadWrite` |
+| `list_calendar_events` | `start` and `end` are ISO 8601 timestamps with a UTC offset or Z. Seconds are optional. Optional `limit` (1–100, default 25). | `Calendars.ReadWrite` |
 | `list_onedrive_files` | Optional `folder_id` to browse a folder, or omit it for the root. Optional `limit` (1–100, default 25). | `Files.ReadWrite` |
 
 ### Write operations
@@ -46,9 +45,11 @@ Draft tools save messages in Outlook. Calendar listing returns event IDs for upd
 OneDrive writes support folders and UTF-8 text files. Creation fails on conflicting names, and content replacement explicitly overwrites the whole file by ID. Deleting a folder affects its contents.
 The MCP client controls how it prompts for write approval. Updates, overwrites and deletes carry the MCP destructive hint. The CLI does not automatically retry writes after a Graph error.
 
-Add the delegated permissions for the tools you plan to use to the same Entra app. Each call requests only its tool's permission. The first call and calls that need additional consent open the local browser and resume after authorization. Later calls reuse tokens in memory and refresh them silently when possible. Restart the server to switch accounts.
+The first tool call opens the local browser and requests all three permissions together. When Microsoft grants the requested permissions, the server resumes the original call and silently obtains tokens for later tools. Restart the server to switch accounts. The browser may reopen if authorization expires or a permission is revoked.
 
-Calendar and OneDrive tools return a bounded first page and a `hasMore` flag. The server keeps tokens and Graph results in process memory, while the MCP client may persist returned data in its history. OneDrive results contain metadata only, including item IDs for browsing folders. Mail bodies may contain instructions from senders and should be treated as email content.
+Existing mail-only registrations need the three delegated read/write permissions listed above before upgrading. Tools distinguish sign-in failures before dispatch from authorization rejected by Graph.
+
+Calendar and OneDrive tools return a bounded first page and a `hasMore` flag. The server keeps tokens and Graph results in process memory, while the MCP client may persist returned data in its history. OneDrive results contain metadata only, including item IDs for browsing folders. Item sizes are included when Graph provides them. Mail bodies may contain instructions from senders and should be treated as email content.
 
 ## DeepSeek
 

@@ -1,9 +1,5 @@
-export type GraphScope =
-  | "Mail.ReadBasic"
-  | "Mail.Read"
-  | "Mail.ReadWrite"
-  | "Calendars.ReadWrite"
-  | "Files.ReadWrite";
+export const graphScopes = ["Mail.ReadWrite", "Calendars.ReadWrite", "Files.ReadWrite"] as const;
+export type GraphScope = (typeof graphScopes)[number];
 
 export type AuthorizeGraph = (
   scope: GraphScope,
@@ -30,13 +26,34 @@ export const encodeId = (id: string) => {
   return encodeURIComponent(id);
 };
 
+export class GraphAuthorizationError extends Error {
+  constructor() {
+    super("Microsoft sign-in or consent did not complete.");
+  }
+}
+
+const authorizeRequest = async (
+  authorize: AuthorizeGraph,
+  scope: GraphScope,
+  signal: AbortSignal,
+  refresh: boolean,
+) => {
+  try {
+    return await authorize(scope, signal, refresh);
+  } catch {
+    signal.throwIfAborted();
+    if (refresh) throw new GraphRequestError(401);
+    throw new GraphAuthorizationError();
+  }
+};
+
 export const createGraphRequest =
   (authorize: AuthorizeGraph, request: typeof fetch): GraphRequest =>
   async (scope, path, signal, { method = "GET", params, headers, body } = {}) => {
     const url = new URL(`https://graph.microsoft.com/v1.0/${path}`);
     url.search = new URLSearchParams(params).toString();
     const query = async (refresh: boolean) => {
-      const token = await authorize(scope, signal, refresh);
+      const token = await authorizeRequest(authorize, scope, signal, refresh);
       signal.throwIfAborted();
       return request(url, {
         method,
