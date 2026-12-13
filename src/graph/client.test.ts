@@ -9,7 +9,7 @@ test("refreshes once on 401 and returns only mail summaries", async () => {
   let requests = 0;
   const list = createGraphClient(
     async (scope, _, refresh) => {
-      assert.equal(scope, "Mail.ReadBasic");
+      assert.equal(scope, "Mail.ReadWrite");
       refreshes.push(Boolean(refresh));
       return "example";
     },
@@ -49,7 +49,7 @@ test("a 403 does not trigger a second login or leak Graph error details", async 
   assert.equal(calls, 1);
 });
 
-test("requests message IDs only when asked and fetches plain text with Mail.Read", async () => {
+test("requests message IDs only when asked and fetches plain text with Mail.ReadWrite", async () => {
   const scopes: string[] = [];
   const summary = { subject: "Example", receivedDateTime: "2026-01-01T00:00:00Z" };
   const graph = createGraphClient(
@@ -78,7 +78,7 @@ test("requests message IDs only when asked and fetches plain text with Mail.Read
   const message = await graph.getMailBody("item+/=", signal);
   assert.equal(message.body.length, 12_000);
   assert.equal(message.truncated, true);
-  assert.deepEqual(scopes, ["Mail.ReadBasic", "Mail.Read"]);
+  assert.deepEqual(scopes, ["Mail.ReadWrite", "Mail.ReadWrite"]);
 });
 
 test("uses separate calendar and OneDrive scopes and excludes private links", async () => {
@@ -94,8 +94,8 @@ test("uses separate calendar and OneDrive scopes and excludes private links", as
     async (input) => {
       const url = new URL(String(input));
       if (url.pathname.endsWith("/calendarView")) {
-        assert.equal(url.searchParams.get("startDateTime"), start);
-        assert.equal(url.searchParams.get("endDateTime"), end);
+        assert.equal(url.searchParams.get("startDateTime"), "2026-01-01T00:00:00.000Z");
+        assert.equal(url.searchParams.get("endDateTime"), "2026-01-02T00:00:00.000Z");
         return Response.json({
           value: [
             {
@@ -111,7 +111,11 @@ test("uses separate calendar and OneDrive scopes and excludes private links", as
       }
       assert.equal(url.pathname, "/v1.0/me/drive/items/example!folder/children");
       return Response.json({
-        value: [{ id: "item", name: "Example", size: 0, folder: {}, webUrl: "Hidden" }],
+        value: [
+          { id: "item", name: "Example", folder: {}, webUrl: "Hidden" },
+          { id: "unknown-size", name: "Unknown size", size: null },
+          { id: "known-size", name: "Known size", size: 12 },
+        ],
         "@odata.nextLink": "Hidden",
       });
     },
@@ -121,7 +125,11 @@ test("uses separate calendar and OneDrive scopes and excludes private links", as
     hasMore: false,
   });
   assert.deepEqual(await graph.listDriveItems("example!folder", 25, signal), {
-    items: [{ id: "item", name: "Example", size: 0, type: "folder" }],
+    items: [
+      { id: "item", name: "Example", type: "folder" },
+      { id: "unknown-size", name: "Unknown size", size: null, type: "file" },
+      { id: "known-size", name: "Known size", size: 12, type: "file" },
+    ],
     hasMore: true,
   });
   assert.deepEqual(scopes, ["Calendars.ReadWrite", "Files.ReadWrite"]);

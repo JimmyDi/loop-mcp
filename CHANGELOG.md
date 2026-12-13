@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-13
+
+### Breaking Changes
+
+- Graph MCP: authorize mail, calendar, and OneDrive together on first use. Existing mail-only users must add the three delegated read/write permissions listed in the [Graph setup guide](README.md#microsoft-graph).
+
+### Fixed
+
+- Graph MCP: accept calendar times with minute precision and a UTC offset in list, create, and update tools.
+- Graph MCP: list OneDrive items even when Graph omits their size.
+- Graph MCP: report sign-in failures separately from authorization rejected by Microsoft Graph.
+
 ## [0.7.0] - 2026-12-13
 
 ### Added

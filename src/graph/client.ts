@@ -23,7 +23,7 @@ const calendarEvent = z.object({
 const driveItem = z.object({
   id: z.string(),
   name: z.string(),
-  size: z.number(),
+  size: z.number().nullish(),
   folder: z.object({}).nullish(),
 });
 const maxBodyLength = 12_000;
@@ -43,7 +43,7 @@ export const createGraphClient = (authorize: AuthorizeGraph, request: typeof fet
     listRecentMail: async (limit: number, includeIds: boolean, signal: AbortSignal) => {
       const item = includeIds ? mailReference : mailSummary;
       const response = await get(
-        "Mail.ReadBasic",
+        "Mail.ReadWrite",
         "me/messages",
         {
           $top: String(limit),
@@ -57,7 +57,7 @@ export const createGraphClient = (authorize: AuthorizeGraph, request: typeof fet
     getMailBody: async (messageId: string, signal: AbortSignal) => {
       const { body, ...summary } = mailBody.parse(
         await get(
-          "Mail.Read",
+          "Mail.ReadWrite",
           `me/messages/${encodeId(messageId)}`,
           { $select: "subject,receivedDateTime,body" },
           signal,
@@ -76,8 +76,8 @@ export const createGraphClient = (authorize: AuthorizeGraph, request: typeof fet
           "Calendars.ReadWrite",
           "me/calendarView",
           {
-            startDateTime: start,
-            endDateTime: end,
+            startDateTime: new Date(start).toISOString(),
+            endDateTime: new Date(end).toISOString(),
             $top: String(limit),
             $select: "id,subject,start,end,isAllDay",
           },
