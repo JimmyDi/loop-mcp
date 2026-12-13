@@ -50,7 +50,7 @@ Only the publish job has `id-token: write`, which lets npm authenticate it throu
 
 Run this preflight from the repository root with Node.js 24 and the pnpm version pinned in
 `package.json`. Packing builds the package. The tarball verifier checks package contents,
-installs the tarball in a temporary directory, and checks both CLI entry points over MCP.
+installs the tarball in a temporary directory, and checks the CLI entry points over MCP.
 
 ```bash
 pnpm install --frozen-lockfile

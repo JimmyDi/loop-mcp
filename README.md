@@ -5,7 +5,32 @@ A collection of standalone Model Context Protocol servers. Requires Node.js 24 o
 | Command | Server |
 | --- | --- |
 | `loop-mcp-deepseek` | DeepSeek Search, Fetch, OCR, ASR and TTS |
+| `loop-mcp-graph` | Microsoft Graph access to recent Outlook mail |
 | `loop-mcp-media` | Image generation, Edge TTS and vocabulary quiz video/PDF |
+
+## Microsoft Graph
+
+Create a [Microsoft Entra app registration](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app)
+that supports personal Microsoft accounts. Under **Authentication**, add the **Mobile and desktop applications**
+platform and register `http://localhost`. Under **API permissions**, add Microsoft Graph's delegated
+[`Mail.ReadBasic` permission](https://learn.microsoft.com/en-us/graph/api/user-list-messages#permissions).
+Use the application (client) ID as `GRAPH_CLIENT_ID` in the MCP server environment.
+
+Configure a local STDIO MCP server with command `npx` and these separate arguments:
+
+```text
+-y
+--package=@loop-harness/mcp@0.6.0
+--
+loop-mcp-graph
+```
+
+Set the client tool timeout to at least 240 seconds for first-use sign-in. Call `list_recent_mail`
+with an optional `limit` between 1 and 25 (default 5). Discovery works without signing in.
+On the first call, the server opens the local browser for Microsoft sign-in and resumes the call after authorization.
+Later calls reuse tokens in memory and refresh them silently when possible. Restart the server to switch accounts.
+The OAuth callback listens on loopback, and the server does not persist credentials or mail data.
+The only returned fields are the subject and received timestamp, which the MCP client may store in its history.
 
 ## DeepSeek
 
