@@ -1,6 +1,6 @@
 {
   "name": "@loop-harness/mcp",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "description": "Standalone MCP servers",
   "license": "MIT",
   "type": "module",
@@ -50,7 +50,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
     "check": "biome ci . && tsc --noEmit",
     "check:sensitive": "node scripts/check-sensitive.js",
     "format": "biome check --write .",

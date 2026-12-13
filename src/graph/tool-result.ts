@@ -3,15 +3,9 @@ import { z } from "zod";
 import type { GraphScope } from "./request.ts";
 import { GraphAuthorizationError, GraphRequestError } from "./request.ts";
 
-export const itemId = z
-  .string()
-  .min(1)
-  .max(2_048)
-  .refine((id) => id !== "." && id !== "..");
-export const calendarDateTime = z.union([
-  z.iso.datetime({ offset: true }),
-  z.iso.datetime({ offset: true, precision: -1 }),
-]);
+export const readOnly = { readOnlyHint: true };
+export const creates = { readOnlyHint: false, destructiveHint: false, idempotentHint: false };
+export const modifies = { readOnlyHint: false, destructiveHint: true, idempotentHint: false };
 
 const graphToolResult = async (
   scope: GraphScope,
