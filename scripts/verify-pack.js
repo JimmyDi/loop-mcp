@@ -22,7 +22,11 @@ try {
   const modules = join(dir, "node_modules");
   const installed = join(modules, "@loop-harness", "mcp");
   const { bin, version } = JSON.parse(await readFile(join(installed, "package.json"), "utf8"));
-  assert.deepEqual(Object.keys(bin).sort(), ["loop-mcp-deepseek", "loop-mcp-media"]);
+  assert.deepEqual(Object.keys(bin).sort(), [
+    "loop-mcp-deepseek",
+    "loop-mcp-graph",
+    "loop-mcp-media",
+  ]);
   for (const command of Object.keys(bin)) {
     await access(join(modules, ".bin", process.platform === "win32" ? `${command}.cmd` : command));
   }
@@ -45,6 +49,24 @@ try {
     ]);
   } finally {
     await client.close();
+  }
+
+  const graph = new Client({ name: "pack-verifier", version: "1" });
+  try {
+    await graph.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [join(installed, bin["loop-mcp-graph"])],
+        env: { GRAPH_CLIENT_ID: "00000000-0000-0000-0000-000000000000" },
+      }),
+    );
+    assert.deepEqual(graph.getServerVersion(), { name: "loop-mcp-graph", version });
+    assert.deepEqual(
+      (await graph.listTools()).tools.map(({ name }) => name),
+      ["list_recent_mail"],
+    );
+  } finally {
+    await graph.close();
   }
 
   const mediaCli = join(installed, bin["loop-mcp-media"]);

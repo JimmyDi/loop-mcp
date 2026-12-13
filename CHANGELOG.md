@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-13
+
+### Added
+
+- Add the standalone Microsoft Graph STDIO CLI to list recent Outlook mail subjects and received times with on-demand browser sign-in.
+
 ## [0.5.1] - 2026-12-06
 
 ### Fixed

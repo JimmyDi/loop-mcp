@@ -1,6 +1,6 @@
 {
   "name": "@loop-harness/mcp",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Standalone MCP servers",
   "license": "MIT",
   "type": "module",
@@ -10,6 +10,7 @@
   },
   "bin": {
     "loop-mcp-deepseek": "dist/deepseek/cli.js",
+    "loop-mcp-graph": "dist/graph/cli.js",
     "loop-mcp-media": "dist/media/cli.js"
   },
   "files": [
@@ -57,7 +58,9 @@
     "test": "node --test"
   },
   "dependencies": {
+    "@azure/msal-node": "7.2.4",
     "@modelcontextprotocol/sdk": "1.32.2",
+    "open": "10.2.0",
     "ws": "8.22.0",
     "zod": "4.6.7"
   },
