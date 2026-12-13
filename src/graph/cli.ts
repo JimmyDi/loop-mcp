@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { createMailAuthorization } from "./auth.ts";
-import { createListRecentMail } from "./client.ts";
+import { createGraphAuthorization } from "./auth.ts";
+import { createGraphClient } from "./client.ts";
 import { createGraphServer } from "./server.ts";
 
 const main = async () => {
@@ -17,7 +17,7 @@ const main = async () => {
     process.exitCode = 1;
     return;
   }
-  const server = createGraphServer(createListRecentMail(createMailAuthorization(clientId)));
+  const server = createGraphServer(createGraphClient(createGraphAuthorization(clientId)));
   await server.connect(new StdioServerTransport());
 };
 
