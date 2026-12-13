@@ -134,3 +134,50 @@ test("uses separate calendar and OneDrive scopes and excludes private links", as
   });
   assert.deepEqual(scopes, ["Calendars.ReadWrite", "Files.ReadWrite"]);
 });
+
+test("an unavailable OneDrive root initializes the default drive and retries once", async () => {
+  const calls: string[] = [];
+  const graph = createGraphClient(
+    async (scope) => {
+      assert.equal(scope, "Files.ReadWrite");
+      return "synthetic";
+    },
+    async (input) => {
+      const url = new URL(String(input));
+      calls.push(url.pathname);
+      if (calls.length === 1) return new Response(null, { status: 404 });
+      if (calls.length === 2) {
+        assert.equal(url.searchParams.get("$select"), "id");
+        return Response.json({ id: "synthetic-drive" });
+      }
+      return Response.json({ value: [{ id: "folder", name: "Example", folder: {} }] });
+    },
+  );
+  assert.deepEqual(await graph.listDriveItems(undefined, 5, signal), {
+    items: [{ id: "folder", name: "Example", type: "folder" }],
+    hasMore: false,
+  });
+  assert.deepEqual(calls, [
+    "/v1.0/me/drive/root/children",
+    "/v1.0/me/drive",
+    "/v1.0/me/drive/root/children",
+  ]);
+});
+
+test("an unavailable drive stops at initialization, and a missing explicit folder never initializes", async () => {
+  const calls: string[] = [];
+  const graph = createGraphClient(
+    async () => "synthetic",
+    async (input) => {
+      calls.push(new URL(String(input)).pathname);
+      return new Response(null, { status: 404 });
+    },
+  );
+  await assert.rejects(graph.listDriveItems(undefined, 5, signal), { status: 404 });
+  await assert.rejects(graph.listDriveItems("synthetic-folder", 5, signal), { status: 404 });
+  assert.deepEqual(calls, [
+    "/v1.0/me/drive/root/children",
+    "/v1.0/me/drive",
+    "/v1.0/me/drive/items/synthetic-folder/children",
+  ]);
+});

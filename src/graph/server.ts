@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { GraphClient } from "./client.ts";
-import { calendarDateTime, graphResult, itemId } from "./tool-result.ts";
+import { calendarDateTime, graphReadResult, itemId } from "./tool-result.ts";
 import { registerGraphWriteTools } from "./write-tools.ts";
 
 const { version }: { version: string } = JSON.parse(
@@ -36,7 +36,9 @@ export const createGraphServer = (graph: GraphClient) => {
       annotations,
     },
     ({ limit, include_ids }, { signal }) =>
-      graphResult("Mail.ReadWrite", signal, () => graph.listRecentMail(limit, include_ids, signal)),
+      graphReadResult("Mail.ReadWrite", signal, () =>
+        graph.listRecentMail(limit, include_ids, signal),
+      ),
   );
   server.registerTool(
     "get_mail_body",
@@ -47,7 +49,7 @@ export const createGraphServer = (graph: GraphClient) => {
       annotations,
     },
     ({ message_id }, { signal }) =>
-      graphResult("Mail.ReadWrite", signal, () => graph.getMailBody(message_id, signal)),
+      graphReadResult("Mail.ReadWrite", signal, () => graph.getMailBody(message_id, signal)),
   );
   server.registerTool(
     "list_calendar_events",
@@ -58,7 +60,7 @@ export const createGraphServer = (graph: GraphClient) => {
       annotations,
     },
     ({ start, end, limit }, { signal }) =>
-      graphResult("Calendars.ReadWrite", signal, () =>
+      graphReadResult("Calendars.ReadWrite", signal, () =>
         graph.listCalendarEvents(start, end, limit, signal),
       ),
   );
@@ -71,7 +73,9 @@ export const createGraphServer = (graph: GraphClient) => {
       annotations,
     },
     ({ folder_id, limit }, { signal }) =>
-      graphResult("Files.ReadWrite", signal, () => graph.listDriveItems(folder_id, limit, signal)),
+      graphReadResult("Files.ReadWrite", signal, () =>
+        graph.listDriveItems(folder_id, limit, signal),
+      ),
   );
   registerGraphWriteTools(server, graph);
   return server;
