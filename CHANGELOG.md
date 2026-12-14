@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-14
+
+This release contains the same MCP functionality as 0.7.3.
+
 ## [0.7.3] - 2026-12-13
 
 ### Breaking Changes
