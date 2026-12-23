@@ -1,0 +1,3 @@
+allowBuilds:
+  keytar: true
+  "@azure/msal-node-extensions": false

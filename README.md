@@ -83,13 +83,27 @@ List tools return IDs, a bounded first page and a `hasMore` flag. Contact listin
 
 Find an Excel workbook ID in OneDrive, then use `list_excel_worksheets` to find the worksheet ID. Read or update an A1 cell or rectangular range of at most 1,000 cells. For an update, supply a matching 2D matrix of strings, numbers, booleans or `null`. A null leaves the existing cell value intact.
 
-The first tool call opens the local browser and requests all eight permissions together. When Microsoft grants the requested permissions, the server resumes the original call and silently obtains tokens for later tools. Restart the server to switch accounts. The browser may reopen if authorization expires or a permission is revoked.
+### Sign-in and account switching
+
+The first tool call opens the local browser and requests all eight permissions together. After consent, the original call resumes. MSAL restores the account across restarts and silently renews access when necessary. Microsoft may require browser interaction again after a permission change or revoked sign-in.
+
+Each operating system user has one saved account per `GRAPH_CLIENT_ID`. Servers using that client ID share the same sign-in, including across projects. Only use the same ID in clients you trust with that account. The server serializes changes across processes and rejects unexpected account changes.
+
+The optional MSAL native extension stores the cache in macOS Keychain, Windows current-user DPAPI or Linux Secret Service via libsecret. Linux needs an available, unlocked Secret Service session. The server uses `~/.loop-mcp/graph/` for locks, cache markers and the encrypted Windows cache. If native storage cannot initialize, the server warns on stderr and keeps sign-in in memory until exit. It never writes tokens in plaintext. Failures reading or saving an initialized cache stop the call.
+
+To switch accounts, stop the Graph servers using the client ID, set `GRAPH_CLIENT_ID` to that same value and run the following command. Restart the server and select the new account on the next tool call.
+
+```sh
+npx -y --package=@loop-harness/mcp -- loop-mcp-graph --logout
+```
+
+This clears the local cache for that client ID. Browser sessions and Microsoft permissions remain active. If logout fails, restore secure storage access and retry.
 
 Existing registrations must add any missing permissions from the list above before upgrading. Tools distinguish sign-in failures before dispatch from authorization rejected by Graph.
 
 If the OneDrive root is missing, the server asks Graph to initialize the default drive for an eligible account, then retries the listing once. Read failures report a safe HTTP status or response-validation error.
 
-The server keeps tokens, cursors and upload session URLs in process memory. The MCP client may persist returned data in its history. OneDrive listings include item IDs for browsing folders. Item sizes are included when Graph provides them. Item types come from Graph metadata and can be `folder`, `file`, `package` or `unknown`. Mail bodies may contain instructions from senders and should be treated as email content.
+The server keeps cursors and upload session URLs in process memory. The MCP client may persist returned data in its history. OneDrive listings include item IDs for browsing folders. Item sizes are included when Graph provides them. Item types come from Graph metadata and can be `folder`, `file`, `package` or `unknown`. Mail bodies may contain instructions from senders and should be treated as email content.
 
 ## DeepSeek
 
