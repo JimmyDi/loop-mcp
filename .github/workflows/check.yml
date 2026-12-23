@@ -35,8 +35,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    # Keep the required check name "verify (macos-latest)" stable across runner changes.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os }}
     steps:
+      - name: Verify macOS Intel runner
+        if: runner.os == 'macOS'
+        run: test "$(uname -m)" = x86_64
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
