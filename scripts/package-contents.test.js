@@ -18,6 +18,7 @@ const distribution = [
   "dist/deepseek/tts.js",
   "dist/deepseek/types.js",
   "dist/graph/auth.js",
+  "dist/graph/auth-cache.js",
   "dist/graph/browser.js",
   "dist/graph/calendar-options.js",
   "dist/graph/calendar.js",
