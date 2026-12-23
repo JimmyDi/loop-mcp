@@ -10,6 +10,7 @@ const modules = [
   "deepseek/tts",
   "deepseek/types",
   "graph/auth",
+  "graph/auth-cache",
   "graph/browser",
   "graph/calendar",
   "graph/calendar-options",
