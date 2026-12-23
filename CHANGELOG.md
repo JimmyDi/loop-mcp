@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-23
+
 ### Added
 
 - Graph MCP: reuse Microsoft sign-in across restarts with secure operating system storage and silent renewal. To change accounts, stop the server and run `loop-mcp-graph --logout` with the same `GRAPH_CLIENT_ID`. See [sign-in and account switching](README.md#sign-in-and-account-switching).
