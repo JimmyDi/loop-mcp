@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Loop MCP now ships under the Apache License 2.0.
+
 ## [0.7.4] - 2026-12-23
 
 ### Added

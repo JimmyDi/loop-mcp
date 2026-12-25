@@ -1,6 +1,6 @@
 # Loop MCP
 
-A collection of standalone Model Context Protocol servers. Requires Node.js 24 or newer.
+A collection of standalone Model Context Protocol servers. Requires Node.js 24 or newer. Licensed under the [Apache License 2.0](LICENSE).
 
 | Command | Server |
 | --- | --- |
